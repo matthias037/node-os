@@ -1,0 +1,16 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# NØDE OS — configuration de DÉVELOPPEMENT.
+#
+# `:80` comme adresse de site est un joker : Caddy répond à N'IMPORTE QUEL nom
+# d'hôte sur le port 80, ce qui fait fonctionner `client.localhost` sans rien
+# déclarer. C'est exactement ce qu'on ne peut PAS faire en production, où
+# chaque hôte doit obtenir son certificat — d'où `Caddyfile.prod`.
+#
+# Le routage lui-même vit dans `Caddyfile.commun`, partagé par les deux.
+# ─────────────────────────────────────────────────────────────────────────────
+
+import Caddyfile.commun
+
+{$NODE_OS_DOMAIN::80} {
+	import nodeos
+}

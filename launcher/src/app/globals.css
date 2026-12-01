@@ -1,0 +1,1032 @@
+@import "tailwindcss";
+
+/*
+ * NØDE OS — design tokens.
+ *
+ * Thème clair : fond gris très pâle, cards blanches, ombres douces. Les
+ * composants ne référencent que ces tokens — aucun hex brut ailleurs, ce qui
+ * permet de basculer toute l'interface depuis ce seul bloc.
+ *
+ * L'accent NØDE (teal) sert à l'état actif, aux focus et aux actions
+ * primaires. Il ne sert PAS aux icônes d'application : chaque app porte son
+ * propre dégradé, défini dans `config/apps.config.ts`.
+ */
+@theme {
+  /* ── La police, et pourquoi cette ligne manquait ──────────────────────────
+   *
+   * `next/font` charge Plus Jakarta Sans et expose `--font-jakarta` sur
+   * `<html>` (app/layout.tsx). Mais Tailwind garde SA valeur par défaut pour
+   * `--font-sans` — la pile système. Résultat : la police était téléchargée,
+   * puis jamais utilisée. Toute l'application s'affichait en San Francisco ou
+   * en Segoe UI, c'est-à-dire dans la police de n'importe quel site.
+   *
+   * ⚠️  Ce défaut ne se voit pas : le texte reste lisible, rien ne casse, et il
+   *     faut comparer au dessin pour s'en apercevoir. Il touchait le produit
+   *     entier, pas seulement la vitrine. */
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* ── Le seuil « tablette » à 600 points, et non 640 (25/10/2026) ──────────
+   *
+   * L'écran OUVERT de l'iPhone Duo mesure 626 points de large : sous les 640
+   * de Tailwind, il recevait la mise en page du téléphone, étirée — un tableau
+   * des affaires à UNE colonne de 526 points sur un écran de 7,6 pouces. 600
+   * est le seuil des tablettes d'Android (« sw600dp ») et des fenêtres
+   * « moyennes » de Material : les grands écrans pliables tombent au-dessus,
+   * tous les téléphones tenus debout en dessous.
+   *
+   * ⚠️  Deux composants relisent ce seuil en JavaScript (`matchMedia`) :
+   *     `crm/carte-pistes.tsx` et `erp/gpao/pilotage.tsx`. Les changer avec. */
+  --breakpoint-sm: 37.5rem;
+
+  /* Surfaces */
+  --color-canvas: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #f2f4f7;
+  --color-surface-hover: #eceff4;
+  --color-sidebar: #fafbfc;
+
+  /* Lines */
+  --color-line: #e7eaef;
+  --color-line-strong: #d2d8e0;
+
+  /* Text */
+  --color-ink: #101828;
+  --color-ink-muted: #667085;
+  --color-ink-faint: #98a2b3;
+
+  /*
+   * Accent NØDE — rose vif, de la même famille chaude que le corail du logo,
+   * mais assez foncé pour porter du texte blanc (4,8:1) et assez rose pour ne
+   * pas se confondre avec le rouge d'alerte ci-dessous.
+   */
+  /* Fond de nuit de la VITRINE seulement. Plus profond que `--color-ink`
+     (#101828), qui reste la couleur du texte : un fond et une encre ne doivent
+     pas partager la même valeur, sinon le contraste s'effondre dès qu'on pose
+     l'un sur l'autre par erreur. */
+  --color-nuit: #0a0e18;
+  /* Famille de nuit. Elle remplace les `white/10`, `white/45`, `white/65`
+     bricolés à la main : des blancs translucides grisonnent au-dessus du halo,
+     et on ne peut pas en tester le contraste. Ceux-ci sont mesurés sur #0a0e18 —
+     `nuit-ink` à 9,1:1, `nuit-faint` à 5,0:1, là où `white/45` tombait à 3,6:1. */
+  --color-nuit-2: #131a29;
+  --color-nuit-line: #24304a;
+  --color-nuit-ink: #a7b0c4;
+  --color-nuit-faint: #7b869d;
+
+  /* Papier : un fond chaud qui casse le gris bleuté du canvas, cousin du
+     carmin. Sur papier, `--color-line` vire au bleu et jure — d'où sa ligne. */
+  /* #f7f5f2 et non #f4f2ee : sur le fond plus sombre, `--color-ink-muted`
+     tombait à 4,45:1, juste sous le seuil. Éclaircir le papier remonte le
+     couple à 4,55:1 sans rien changer à l'impression de chaleur. */
+  --color-papier: #f7f5f2;
+  --color-papier-line: #e6e1d8;
+
+  /* LE FIL. Une seule couleur, deux versions : c'est la signature de la page.
+     Il coud les cinq logiciels entre eux pour dire, sans l'écrire, qu'il s'agit
+     d'un seul produit. */
+  --color-fil: #f3ccd5;
+  --color-fil-nuit: #4a1c2c;
+
+  /* Ombres en jetons : elles étaient recopiées à la main à chaque carte. */
+  --shadow-carte: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-carte-hover: 0 14px 34px -14px rgba(16, 24, 40, 0.16);
+  --shadow-ecran: 0 32px 70px -28px rgba(16, 24, 40, 0.34);
+  --shadow-ecran-nuit: 0 40px 90px -30px rgba(0, 0, 0, 0.72);
+
+  --color-accent: #e11d48;
+  --color-accent-hover: #be123c;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #fff1f3;
+  /*
+   * Variante texte. `--color-accent` sur `--color-accent-soft` ne donne que
+   * 4,28:1, sous le seuil AA de 4,5 — insuffisant pour l'onglet actif, qui est
+   * l'état le plus lu de la navigation. Celle-ci monte à 5,7:1.
+   * Réservée au texte et aux icônes posés sur une teinte claire ; les
+   * remplissages continuent d'utiliser `--color-accent`.
+   */
+  --color-accent-strong: #be123c;
+
+  /* Status — volontairement plus sombre et plus brique que l'accent, pour que
+     « supprimer » ne ressemble jamais à « sélectionné ». */
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+
+  /*
+   * Jauges. Choisis pour tenir 3:1 contre le rail `--color-surface-hover`
+   * (WCAG 1.4.11, composants non textuels) — l'orange « naturel » (amber-600)
+   * plafonnait à 2,7:1 et a donc été foncé d'un cran.
+   *
+   * Le contraste croît avec l'urgence : 3,3:1 → 4,2:1 → 5,7:1. Plus la
+   * situation se dégrade, plus la barre s'impose visuellement.
+   */
+  --color-ok: #059669;
+  --color-warn: #b45309;
+
+  --radius-card: 0.875rem;
+
+  /* Motion — courbes « out » courtes, calibrées feedback plutôt que spectacle. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * Nappe de couleur de fond — trois halos très pâles qui réchauffent le gris du
+ * canvas sans jamais devenir un motif visible. Les alphas sont volontairement
+ * autour de 5 % : on doit le remarquer en l'enlevant, pas en le regardant.
+ *
+ * Rendue via un pseudo-élément `fixed` plutôt qu'un
+ * `background-attachment: fixed` sur le body, qui est ignoré ou saccadé sur
+ * Safari iOS. `z-index: -1` la place au-dessus du fond du canvas mais sous tout
+ * le contenu.
+ */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(
+      58rem 40rem at 6% -8%,
+      rgba(225, 29, 72, 0.09),
+      transparent 60%
+    ),
+    radial-gradient(
+      52rem 38rem at 94% -4%,
+      rgba(99, 102, 241, 0.1),
+      transparent 60%
+    ),
+    radial-gradient(
+      56rem 44rem at 72% 106%,
+      rgba(244, 114, 182, 0.09),
+      transparent 60%
+    );
+}
+
+/* One focus ring for the whole app, keyboard-only (excluding .no-ring and textareas). */
+*:focus-visible:not(.no-ring):not(textarea):not(input) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.no-ring,
+.no-ring:focus,
+.no-ring:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Ultra-discreet scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(160, 160, 160, 0.2);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 120, 0.4);
+}
+
+::selection {
+  background-color: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Tactile & petits écrans — le socle commun à tous les logiciels
+   ═══════════════════════════════════════════════════════════════════════════
+
+   Tout ce qui suit vaut pour TOUTES les pages : un écran fait ici est
+   automatiquement correct au doigt. Les gabarits n'ont plus qu'à s'occuper de
+   leur mise en page.
+
+   ── Ce que chaque règle répare ──────────────────────────────────────────────
+
+   • `text-size-adjust` : iOS grossissait le texte en paysage, de son propre
+     chef, et la mise en page partait de travers.
+   • `touch-action: manipulation` sur tout ce qui se touche : plus de délai
+     d'appui ni de zoom accidentel au double appui sur un bouton.
+   • Police de 16 px dans les champs sur écran tactile : sous ce seuil, iOS
+     ZOOME la page à chaque saisie, et ne la dézoome pas après. C'est le défaut
+     mobile le plus signalé de tous les logiciels de gestion — et le plus
+     simple à fermer.
+   • Cibles : les boutons-icônes de 32 et 36 px passent à 40 et 44 px au doigt.
+     La règle ne vise que les éléments INTERACTIFS portant ces classes ; une
+     pastille décorative de 32 px ne bouge pas.
+   • `overscroll-behavior` sur le corps : un défilement qui arrive en butée ne
+     fait plus rebondir toute la page derrière un tiroir ouvert. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a,
+button,
+[role="button"],
+input,
+select,
+textarea,
+label,
+summary {
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) and (max-width: 1023px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  :is(button, a, [role="button"]).size-8 {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+  :is(button, a, [role="button"]).size-9 {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  /* La barre de défilement fine de la souris n'a pas de sens au doigt. */
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+}
+
+/* ── Motion ────────────────────────────────────────────────────────────────
+ * Uniquement transform/opacity : tout reste sur le thread compositeur.
+ * Les entrées se déclenchent au montage, jamais en boucle — l'interface doit
+ * se poser puis se taire.
+ */
+
+@keyframes nodeos-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nodeos-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nodeos-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes nodeos-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes nodeos-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nodeos-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Voile coloré du login : très lent et très pâle, il ne doit jamais attirer
+   l'œil pendant la saisie. */
+@keyframes nodeos-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, -3%, 0) scale(1.08);
+  }
+}
+
+/** Entrée montante. `--delay` permet d'échelonner une grille. */
+.animate-rise {
+  animation: nodeos-rise 0.42s var(--ease-out) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.animate-fade {
+  animation: nodeos-fade 0.25s var(--ease-smooth) both;
+}
+
+.animate-slide-in {
+  animation: nodeos-slide-in 0.28s var(--ease-out) both;
+}
+
+.animate-slide-in-left {
+  animation: nodeos-slide-in-left 0.28s var(--ease-out) both;
+}
+
+/** Ouverture de menu : léger dépliement depuis le déclencheur. */
+.animate-pop {
+  animation: nodeos-pop 0.16s var(--ease-out) both;
+}
+
+.animate-drift {
+  animation: nodeos-drift 22s var(--ease-smooth) infinite;
+}
+
+/* ── Cocher, avancer, réussir ───────────────────────────────────────────────
+ * Quatre mouvements pour les écrans où l'on CHOISIT puis où l'on attend un
+ * résultat (l'import des contacts). Chacun répond à un geste ou dit un état :
+ *
+ *   • `animate-rebond`  la coche qui apparaît quand on sélectionne — le doigt
+ *                       reçoit sa réponse ;
+ *   • `animate-trace`   le trait d'une coche qui se dessine, une fois, à la
+ *                       réussite ;
+ *   • `animate-onde`    l'anneau qui s'élargit derrière elle, une fois ;
+ *   • `barre-avance`    les rayures d'une barre de progression — la SEULE
+ *                       boucle, et elle ne tourne que pendant le travail.
+ *
+ * Toujours transform/opacity (ou un fond qui glisse) : rien ne déplace la mise
+ * en page. La neutralisation `prefers-reduced-motion` plus bas les couvre.
+ */
+@keyframes nodeos-rebond {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nodeos-trace {
+  from {
+    stroke-dashoffset: var(--longueur, 30);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nodeos-onde {
+  from {
+    opacity: 0.5;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@keyframes nodeos-avance {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 28px 0;
+  }
+}
+
+.animate-rebond {
+  animation: nodeos-rebond 0.3s var(--ease-out) both;
+}
+
+.animate-trace {
+  stroke-dasharray: var(--longueur, 30);
+  animation: nodeos-trace 0.5s var(--ease-out) 0.15s both;
+}
+
+.animate-onde {
+  animation: nodeos-onde 1s var(--ease-out) both;
+}
+
+.barre-avance {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.3) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.3) 50%,
+    rgba(255, 255, 255, 0.3) 75%,
+    transparent 75%
+  );
+  background-size: 28px 28px;
+  animation: nodeos-avance 0.7s linear infinite;
+}
+
+/* ── La carte : un rond qui naît ────────────────────────────────────────────
+ * Quand on franchit un niveau de zoom, les ronds se refont. Ceux qui
+ * apparaissent grandissent en un cinquième de seconde au lieu de surgir : on
+ * voit le groupe « s'ouvrir ». Un point qui était déjà là ne rejoue rien.
+ * La neutralisation `prefers-reduced-motion` plus bas le couvre.
+ */
+@keyframes nodeos-eclore {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-eclore {
+  animation: nodeos-eclore 0.22s var(--ease-out) both;
+}
+
+/** Squelette de chargement : balayage, plus vivant qu'un simple pulse. */
+.skeleton {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-surface-2) 0%,
+    var(--color-surface-hover) 50%,
+    var(--color-surface-2) 100%
+  );
+  background-size: 200% 100%;
+  animation: nodeos-shimmer 1.6s linear infinite;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Vitrine — ce que la page publique ajoute, et rien d'autre
+   ═══════════════════════════════════════════════════════════════════════════
+
+   Ces règles ne servent QUE la page publique. Le produit n'en a pas besoin :
+   un logiciel de gestion ne doit pas bouger quand on le consulte huit heures
+   par jour. Les garder ici, groupées et nommées, évite qu'elles migrent dans
+   l'application par imitation.
+
+   La neutralisation `prefers-reduced-motion` plus bas les couvre toutes. */
+
+/** Révélation au défilement.
+ *
+ *  ── Rien n'est masqué par le CSS. C'est le point important ─────────────────
+ *
+ *  La version précédente posait `opacity: 0` par défaut : tout bloc restait
+ *  invisible tant qu'un observateur ne l'avait pas révélé. Le jour où ce
+ *  script n'a pas fait son travail, la page entière était BLANCHE.
+ *
+ *  Désormais le masquage est ARMÉ par le composant, et seulement pour les blocs
+ *  situés SOUS LA LIGNE DE FLOTTAISON, une fois l'observateur créé avec succès.
+ *  Conséquences :
+ *    • sans script, rien n'est masqué — la page se lit entièrement ;
+ *    • si l'observateur échoue à se créer, rien n'est masqué non plus ;
+ *    • ce qui est déjà à l'écran n'est jamais masqué, donc aucun clignotement.
+ *
+ *  Une page blanche est le seul défaut qu'on ne peut pas rattraper : le
+ *  visiteur ne revient pas dire qu'il n'a rien vu. */
+.reveal-arme {
+  opacity: 0;
+  /* 10px et 0,5 s, pas 18px et 0,7 s : au-delà, un défilement rapide fait
+     scintiller la page au lieu de la révéler. */
+  transform: translateY(10px);
+  transition:
+    opacity 0.5s var(--ease-out),
+    transform 0.5s var(--ease-out);
+  transition-delay: var(--delay, 0ms);
+}
+
+/** ── LE FIL ────────────────────────────────────────────────────────────────
+ *
+ *  Un trait d'un pixel qui se coud de haut en bas au rythme de la lecture, et
+ *  relie les cinq logiciels. Il dit d'un coup d'œil ce que le texte met un
+ *  paragraphe à expliquer : c'est UN seul produit.
+ *
+ *  `scaleY` et non `height` : une transformation ne repeint pas, une hauteur si.
+ *  `transform-origin: top` pour qu'il descende au lieu de grandir par le milieu.
+ *
+ *  ⚠️  Comme partout ailleurs sur cette page, l'état PAR DÉFAUT est l'état
+ *      d'arrivée : sans script, le fil est déjà tracé sur toute sa longueur.
+ *      C'est le composant qui l'escamote, et seulement s'il peut le révéler. */
+.fil-arme {
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 0.9s var(--ease-out);
+}
+
+.fil-on {
+  transform: none;
+}
+
+/** Le point d'accroche à chaque jonction : il apparaît APRÈS son segment. */
+.fil-point-arme {
+  opacity: 0;
+  transition: opacity 0.25s var(--ease-out);
+  transition-delay: 200ms;
+}
+
+.fil-point-on {
+  opacity: 1;
+}
+
+.reveal-on {
+  opacity: 1;
+  transform: none;
+}
+
+
+/** Halo du héros. Un dégradé radial très large et très sourd : il donne de la
+    profondeur au fond sombre sans devenir un décor. */
+.halo-carmin {
+  background:
+    radial-gradient(
+      60% 55% at 12% 88%,
+      color-mix(in oklab, var(--color-accent) 42%, transparent) 0%,
+      transparent 68%
+    ),
+    radial-gradient(
+      42% 40% at 88% 8%,
+      color-mix(in oklab, var(--color-accent) 16%, transparent) 0%,
+      transparent 72%
+    );
+}
+
+/** Grille technique en fond. Rappelle le quadrillage d'un tableur sans jamais
+    se lire comme une texture décorative. */
+.grille-fine {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in oklab, currentColor 7%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, currentColor 7%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 56px 56px;
+  mask-image: radial-gradient(70% 70% at 50% 40%, #000 30%, transparent 100%);
+}
+
+/** Défilement horizontal sans fin, pour une bande de logiciels. Dupliquer le
+    contenu dans le HTML est indispensable : l'animation traduit de -50 %. */
+@keyframes nodeos-defile {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.defile {
+  animation: nodeos-defile 38s linear infinite;
+}
+
+.defile:hover {
+  animation-play-state: paused;
+}
+
+/** Le flux du noyau : des tirets qui avancent le long des liaisons, du
+    logiciel vers la base. Continu mais discret, sans mise en page touchée. */
+@keyframes nodeos-flux {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+.flux {
+  stroke-dasharray: 5 7;
+  animation: nodeos-flux 1.6s linear infinite;
+}
+
+/** Les questions fréquentes, en accordéon natif (`details`).
+    Le contenu est dans la page quoi qu'il arrive ; seul le marqueur par défaut
+    du navigateur est retiré, remplacé par un chevron qui pivote. */
+.question > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.question > summary::-webkit-details-marker {
+  display: none;
+}
+
+.question-chevron {
+  transition: transform 0.2s var(--ease-out);
+}
+
+.question[open] .question-chevron {
+  transform: rotate(180deg);
+}
+
+.question[open] > .question-corps {
+  animation: nodeos-fade 0.25s var(--ease-out) both;
+}
+
+/** Le curseur « Combien êtes-vous ? » des tarifs (29/09/2026).
+
+    Le champ natif reste le vrai contrôle — clavier, doigt, lecteurs d'écran —
+    mais TRANSPARENT : la piste et son remplissage sont dessinés dessous par le
+    composant (`vitrine/tarifs.tsx`), le champ ne montre que son bouton. Les
+    deux moteurs de navigateur ont chacun leurs pseudo-éléments, d'où les
+    règles en double.
+
+    ⚠️  La largeur du bouton (1,5 rem) est aussi celle du calcul de position
+        dans le composant (`LARGEUR_BOUTON_REM`) : changer l'une sans l'autre
+        décale le remplissage du bouton vers les bords.
+    ⚠️  `touch-action: pan-y` : au doigt, le glissement horizontal va au
+        curseur, le vertical fait défiler la page. La règle générale
+        (`manipulation`) laissait le navigateur hésiter entre les deux. */
+.curseur-equipe {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.curseur-equipe:focus {
+  outline: none;
+}
+
+.curseur-equipe::-webkit-slider-runnable-track {
+  height: 2.75rem;
+  background: transparent;
+}
+
+.curseur-equipe::-moz-range-track {
+  background: transparent;
+}
+
+.curseur-equipe::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: 0.625rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-accent);
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(16 24 40 / 0.18);
+  transition: transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
+}
+
+.curseur-equipe::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-accent);
+  background: var(--color-surface);
+  box-shadow: 0 1px 3px rgb(16 24 40 / 0.18);
+  transition: transform 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
+}
+
+.curseur-equipe:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.curseur-equipe:active::-moz-range-thumb {
+  transform: scale(1.12);
+}
+
+.curseur-equipe:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--color-accent-soft), 0 0 0 5px var(--color-accent);
+}
+
+.curseur-equipe:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px var(--color-accent-soft), 0 0 0 5px var(--color-accent);
+}
+
+/* Respect de la préférence système : on neutralise tout, sans casser les
+   états finaux (`both` conserve la frame de fin). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Impression — le compte-rendu doit pouvoir sortir du logiciel
+   ═══════════════════════════════════════════════════════════════════════════
+
+   Un compte-rendu de réunion qui ne quitte pas l'écran est retapé à la main
+   dans un courriel, et le logiciel n'aura servi à rien.
+
+   ── Pourquoi la feuille d'impression, et pas une bibliothèque PDF ──────────
+
+   Le navigateur sait déjà produire un PDF, et il le fait mieux : polices
+   réelles, texte sélectionnable, liens conservés, pagination du système. Une
+   bibliothèque côté serveur pèserait plusieurs mégaoctets, rendrait un document
+   à la mise en page approximative, et il faudrait la tenir à jour.
+
+   ⚠️  ON MASQUE PAR CATÉGORIE, pas par une liste de classes à poser.
+       Une première version ne masquait que `aside, nav, header button,
+       .non-imprimable` en prétendant en commentaire masquer « tout le reste » :
+       le PDF sortait avec le menu hamburger de la barre mobile — invisible à
+       l'écran par `lg:hidden`, mais une page A4 fait moins de 1024 px, donc la
+       règle ne s'applique plus —, le lanceur flottant du copilote, le lecteur
+       audio, les onglets et le formulaire de renommage des intervenants.
+
+       Un bouton imprimé est un bouton mort. On masque donc TOUS les contrôles,
+       et `.non-imprimable` sert aux blocs entiers.
+
+   ⚠️  Les MARQUES DE VÉRIFICATION doivent survivre à l'impression. Un document
+       qui perdrait « les mots cités n'ont pas été retrouvés » en sortant du
+       logiciel perdrait exactement ce qui le rendait honnête à l'écran. */
+@media print {
+  /* Fonds blancs — ils ne s'impriment de toute façon pas — ET SURTOUT encres
+     assombries.
+     ⚠️  Le gris le plus clair de la charte (#98a2b3) donne 2,6:1 sur blanc :
+         sous le seuil lisible, et c'est lui qui porte « attribution corrigée
+         d'après l'enregistrement », la marque de vérification la plus grave.
+         Un document imprimé qui perd ses réserves perd ce qui le rendait
+         honnête à l'écran. */
+  :root {
+    --color-canvas: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-2: #ffffff;
+    --color-ink-faint: #667085;
+    --color-ink-muted: #475467;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  /* Ce qui n'a aucun sens sur papier : tous les contrôles, sans exception. */
+  aside,
+  nav,
+  button,
+  input,
+  select,
+  textarea,
+  audio,
+  video,
+  [role="tablist"],
+  .non-imprimable {
+    display: none !important;
+  }
+
+  /* La zone imprimée occupe la page, sans les marges de l'application. */
+  main,
+  .a-imprimer {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  /* Une section ne se coupe pas en deux entre deux pages quand on peut
+     l'éviter : un tableau de décisions scindé se relit mal. */
+  section,
+  table {
+    break-inside: avoid;
+  }
+
+  /* Les bordures deviennent des filets fins : à l'écran elles structurent, sur
+     papier elles alourdissent. */
+  .rounded-2xl,
+  .rounded-xl {
+    border-radius: 0 !important;
+  }
+
+  a {
+    text-decoration: none;
+    color: inherit;
+  }
+}
+
+
+/* Les boutons en pilule à pastille ronde (modèle Hirael). */
+.bouton-creme {
+  background: #ece8e1;
+  color: #101828;
+}
+.bouton-creme:hover { background: #ffffff; }
+
+/* ── Pages publiques : un peu plus de contraste (21/10/2026) ──────────────
+   « Rajoute un tout petit peu de contraste. » Seulement là où l'en-tête de la
+   vitrine est présent : le logiciel connecté garde ses gris. Mesuré sur
+   #f5f6f8 : texte secondaire 6,6:1 (au lieu de 4,6), texte discret 3,6:1. */
+body:has(.entete-vitrine) {
+  /* Le texte des pages publiques en Inter (modèle Hirael, 21/10/2026). */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --color-ink-muted: #4f5b6e;
+  --color-ink-faint: #7c8799;
+  --color-line: #dde2e9;
+  --color-line-strong: #c3cad5;
+}
+
+/* ── Le chemin du devis : chaque étape s'allume à son tour ─────────────── */
+.chemin-etape {
+  animation: chemin-etape 3.5s ease-in-out infinite;
+}
+@keyframes chemin-etape {
+  0%, 30%, 100% { opacity: 0.35; stroke: currentColor; }
+  10%, 20% { opacity: 1; stroke: var(--color-accent); }
+}
+.chemin-fleche {
+  animation: chemin-fleche 3.5s ease-in-out infinite;
+}
+@keyframes chemin-fleche {
+  0%, 30%, 100% { opacity: 0.45; }
+  10%, 20% { opacity: 1; }
+}
+
+/* ── Le système interactif (23/10/2026) : l'écran du parcours se pose. ──── */
+.systeme-ecran { animation: systeme-ecran 320ms ease-out both; }
+@keyframes systeme-ecran { from { opacity: 0; transform: translateY(6px); } }
+.systeme-progression { width: 0; animation: systeme-progression linear both; }
+@keyframes systeme-progression { to { width: 100%; } }
+
+/* Les écrans des parcours (`ecrans-parcours.tsx`) : chaque geste se joue à
+   son délai `--d`. Sans animation, l'écran est d'emblée dans son état final. */
+.ep-entre { animation: ep-entre 420ms ease-out both; animation-delay: var(--d, 0s); }
+@keyframes ep-entre { from { opacity: 0; transform: translateY(4px); } }
+.ep-avant { animation: ep-avant 280ms ease-in both; animation-delay: var(--d, 0s); }
+@keyframes ep-avant { to { opacity: 0; visibility: hidden; } }
+.ep-apres { animation: ep-apres 320ms ease-out both; animation-delay: var(--d, 0s); }
+@keyframes ep-apres { from { opacity: 0; visibility: hidden; } }
+.ep-point { animation: ep-point 160ms ease-out both; animation-delay: var(--d, 0s); }
+@keyframes ep-point { to { background-color: var(--color-accent); } }
+.ep-appui { animation: ep-appui 320ms ease-in-out both; animation-delay: var(--d, 0s); }
+@keyframes ep-appui { 50% { transform: scale(0.93); filter: brightness(0.9); } }
+
+/* ── Le fil de la mise en route : il se dessine à l'arrivée ───────────── */
+.trace {
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.trace.trace-vue { transform: scaleX(1); }
+
+/* ── Les tuiles se soulèvent au survol ────────────────────────────────── */
+.tuile-vivante {
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+.tuile-vivante:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-carte-hover);
+  border-color: var(--color-line-strong);
+}
+.tuile-vivante:hover > span:first-child,
+.tuile-vivante:hover dt > span:first-child {
+  transform: rotate(-6deg) scale(1.06);
+}
+.tuile-vivante > span:first-child,
+.tuile-vivante dt > span:first-child {
+  transition: transform 220ms ease;
+}
+
+/* L'attente entre deux pages publiques (23/10/2026, `vitrine/indicateur-navigation.tsx`) :
+   la pastille descend d'un rien sous l'en-tête, trois points battent après le nom
+   de la page demandée. La translation horizontale est celle de Tailwind
+   (propriété `translate`) : l'image clé ne touche qu'à `transform`, sans se
+   cumuler avec elle. */
+.nav-pastille { animation: nav-pastille 320ms cubic-bezier(.2, .7, .1, 1) both; }
+@keyframes nav-pastille { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.nav-points i {
+  display: block; width: 4px; height: 4px; border-radius: 9999px;
+  background: var(--color-ink-faint); animation: nav-point 1s ease-in-out infinite;
+}
+.nav-points i:nth-child(2) { animation-delay: .15s; }
+.nav-points i:nth-child(3) { animation-delay: .3s; }
+@keyframes nav-point { 0%, 80%, 100% { opacity: .25; transform: none; } 40% { opacity: 1; transform: translateY(-2px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .chemin-etape, .chemin-fleche { animation: none; }
+  .systeme-ecran, .systeme-progression, .ep-entre, .ep-apres, .ep-appui { animation: none; }
+  .ep-avant { animation: none; opacity: 0; visibility: hidden; }
+  .ep-point { animation: none; background-color: var(--color-accent); }
+  .trace { transform: none; transition: none; }
+  .tuile-vivante, .tuile-vivante:hover { transform: none; transition: none; }
+  .nav-pastille, .nav-points i { animation: none; }
+  .nav-points i { opacity: .6; }
+}
+
+/* ── Modèle « Folio » (21/10/2026) ─────────────────────────────────────────
+   Demande de Matthias : s'inspirer de la page « Folio » de 21st.dev (Ruixen UI).
+   Rien n'en est copié : on en reprend la grammaire — titres en romain gras,
+   repères en chasse fixe, filets pointillés le long de la colonne de texte,
+   cartes à trame de points, menu flottant. */
+.titre-romain {
+  /* Manrope 500, serré (modèle Hirael « USD Halo », 21/10/2026). Le nom de la
+     classe date des titres en romain ; elle sert tous les titres de la vitrine. */
+  font-family: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+/* Deux filets pointillés qui bordent la colonne de la page, de haut en bas. */
+.guides-page {
+  pointer-events: none;
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  z-index: 30;
+  width: min(72rem, calc(100% - 2rem));
+  transform: translateX(-50%);
+  border-inline: 1px dashed var(--color-line-strong);
+  opacity: 0.7;
+}
+
+/* Trame de points, très pâle, au fond d'une carte. */
+.fond-points {
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--color-ink) 9%, transparent) 1px, transparent 0);
+  background-size: 14px 14px;
+}
+
+
+
+/* La proposition d'échange (21/10/2026) : le voile se lève, la carte monte. */
+.fenetre-echange-voile { animation: fenetre-echange-voile 220ms ease-out both; }
+.fenetre-echange-carte { animation: fenetre-echange-carte 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes fenetre-echange-voile { from { opacity: 0; } }
+@keyframes fenetre-echange-carte { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .fenetre-echange-voile, .fenetre-echange-carte { animation: none; }
+}
+
+/* Conversation IA (21/10/2026) : le fond qui dérive, et « Réflexion en cours ». */
+.conversation-fond-a,
+.conversation-fond-b {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(100px);
+  opacity: 0.1;
+  will-change: transform;
+}
+.conversation-fond-a {
+  width: 38rem; height: 38rem; left: -10rem; top: -18rem;
+  background: var(--color-accent);
+  animation: conversation-derive-a 26s ease-in-out infinite alternate;
+}
+.conversation-fond-b {
+  width: 40rem; height: 40rem; right: -14rem; bottom: -18rem;
+  background: #64748b;
+  animation: conversation-derive-b 32s ease-in-out infinite alternate;
+}
+@keyframes conversation-derive-a { to { transform: translate(18rem, 10rem) scale(1.15); } }
+@keyframes conversation-derive-b { to { transform: translate(-16rem, -12rem) scale(0.9); } }
+.conversation-reflexion {
+  background: linear-gradient(90deg, var(--color-ink-faint) 0%, var(--color-ink) 50%, var(--color-ink-faint) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: conversation-reflet 1.8s linear infinite;
+}
+@keyframes conversation-reflet { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .conversation-fond-a, .conversation-fond-b, .conversation-reflexion { animation: none; }
+  .conversation-reflexion { color: var(--color-ink-muted); background: none; }
+}

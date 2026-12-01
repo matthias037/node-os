@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- L'icône de l'application : la marque du produit (public/icon.svg), posée
+       sur un carré aux coins arrondis, à la grille des icônes macOS — 824 px
+       de pavé dans 1024, pour que le Dock ne la montre ni plus grosse ni plus
+       petite que ses voisines. -->
+  <defs>
+    <mask id="coupe" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="#fff"/>
+      <line x1="11" y1="89" x2="89" y2="11" stroke="#000" stroke-width="21" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#fafafa"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#000" stroke-opacity="0.09"/>
+  <g transform="translate(262 262) scale(5)">
+    <circle cx="50" cy="50" r="37" fill="none" stroke="#525252" stroke-width="13" mask="url(#coupe)"/>
+    <line x1="11" y1="89" x2="89" y2="11" stroke="#e56e6e" stroke-width="13" stroke-linecap="round"/>
+  </g>
+</svg>

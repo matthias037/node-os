@@ -1,0 +1,122 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# NØDE OS — .gitignore racine
+#
+# ⚠️  Ce fichier est posé AVANT le premier commit, à dessein : un secret commité
+#     une fois reste dans l'historique même après suppression, et doit alors être
+#     rotationné. Ne jamais forcer l'ajout d'un fichier listé ici.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Secrets et environnement ─────────────────────────────────────────────────
+# Tout .env est exclu. Les modèles documentés (*.env.example) sont réintégrés
+# explicitement plus bas.
+.env
+.env.*
+*.env
+
+# Modèles sans valeur secrète — versionnés à dessein.
+!.env.example
+!*.env.example
+
+# Clés, certificats, jetons
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.keystore
+secrets/
+credentials.json
+service-account*.json
+
+# ── Dépendances ──────────────────────────────────────────────────────────────
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# ── Artefacts de build ───────────────────────────────────────────────────────
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# ── Logs et données locales ──────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+caddy_data/
+caddy_config/
+
+# ── Sauvegardes et dumps (ne jamais versionner : contiennent des données client)
+*.sql.gz
+*.dump
+backups/
+dumps/
+# `*.sql` n'est PAS exclu globalement : cela emporterait les migrations de
+# launcher/migrations/, qui doivent impérativement être versionnées — sans elles,
+# aucun environnement ne peut reconstruire le schéma.
+# Exclure les dumps par emplacement (ci-dessus) plutôt que par extension.
+
+# ── Dépendances externes vendues (dépôts Git autonomes) ──────────────────────
+# Ces arborescences ne sont pas du code produit NØDE OS et embarquent leur
+# propre .git : les exclure évite un dépôt imbriqué involontaire.
+ui-ux-pro-max-skill/
+skills/
+
+# ── Poids de modèles ML (à gérer hors Git : LFS ou téléchargement au build) ──
+*.safetensors
+*.bin
+*.gguf
+*.pt
+*.onnx
+
+# ── Divers ───────────────────────────────────────────────────────────────────
+.DS_Store
+.vscode/
+.idea/
+# Réglages Claude Code propres à une machine (chemins absolus locaux).
+# `.claude/settings.json`, s'il est créé, est en revanche partageable.
+.claude/settings.local.json
+coverage/
+.vercel
+
+# Journaux d'accès de Caddy. Bind-montés pour que fail2ban, qui tourne sur
+# l'hôte, puisse les lire — ils contiennent des adresses IP et des chemins
+# demandés, donc des données personnelles. Jamais versionnés.
+logs/
+
+# ── Code tiers embarqué, volontairement hors dépôt ──────────────────────────
+#
+# `services/agentic_seek` est un projet tiers (licence propre) copié dans
+# l'arborescence. Il n'est référencé par AUCUN fichier compose ni par Caddy :
+# c'est du code dormant.
+#
+# L'exclure sert la relecture — le dépôt ne contient que VOTRE code — et évite
+# d'embarquer 5 Mo d'images et de fichiers de verrouillage d'un autre projet.
+# Le dossier reste présent sur le disque.
+services/agentic_seek/
+
+# ── Application de bureau ────────────────────────────────────────────────────
+# Dépendances et installateurs construits : lourds, et reproductibles.
+desktop/node_modules/
+desktop/dist/
+# Les installateurs publiés vivent sur le serveur, jamais dans le dépôt.
+telechargements/
+
+# ⚠️  Réintégré : la règle `build/` ci-dessus vise les sorties de compilation,
+#     mais `desktop/build/` porte les SOURCES de l'application de bureau —
+#     icône et droits macOS (micro). Sans lui, rien ne se reconstruit.
+!desktop/build/

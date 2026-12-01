@@ -1,0 +1,92 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Construction des installateurs de NØDE OS — voir README.md.
+#
+# ⚠️  Les noms de FICHIERS produits sont en ASCII (« NODE-OS »), le nom AFFICHÉ
+#     garde son Ø. Un « Ø » dans le nom d'un exécutable ou d'une image disque
+#     passe mal dans les outils de déploiement des services informatiques, et
+#     dans certains antivirus.
+# ─────────────────────────────────────────────────────────────────────────────
+
+appId: fr.node-os.desktop
+productName: NØDE OS
+copyright: "© 2026 NØDE OS"
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - package.json
+  - src/**/*
+  - build/icon.png
+
+asar: true
+
+# ── Fusibles d'Electron : ce que l'exécutable REFUSE de faire ───────────────
+# Basculés dans le binaire lui-même, à la construction : aucun argument ni
+# variable d'environnement ne peut les rouvrir sur le poste.
+electronFuses:
+  # L'exécutable ne peut pas servir d'interpréteur Node (ELECTRON_RUN_AS_NODE) :
+  # un logiciel malveillant ne peut pas se lancer sous notre nom.
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  # Les cookies — la session comprise — chiffrés sur le disque par le trousseau
+  # du système.
+  enableCookieEncryption: true
+  # L'application refuse de démarrer si son archive a été modifiée.
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+  loadBrowserProcessSpecificV8Snapshot: false
+  # ⚠️  Basculer un fusible invalide la signature. Sans nouvelle signature ad
+  #     hoc, un Mac Apple Silicon refuse d'exécuter l'application non signée.
+  resetAdHocDarwinSignature: true
+npmRebuild: false
+# Rien n'est publié automatiquement : où héberger les installateurs est une
+# décision à prendre, pas un effet de bord de la construction.
+publish: null
+
+mac:
+  category: public.app-category.business
+  icon: build/icon.png
+  target:
+    - target: dmg
+      arch:
+        # Un seul fichier pour les Mac Intel et Apple Silicon : personne n'a à
+        # savoir quel processeur il a.
+        - universal
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    # ⚠️  SANS cette phrase, macOS refuse le micro sans rien afficher : Sessions IA
+    #     et la dictée resteraient muets, et rien ne dirait pourquoi.
+    NSMicrophoneUsageDescription: "NØDE OS utilise le micro quand vous enregistrez une réunion avec Sessions IA ou dictez un message."
+  # La notarisation est activée par `npm run mac:signe`, avec les identifiants
+  # Apple fournis dans l'environnement. Voir README.md.
+  notarize: false
+
+dmg:
+  artifactName: "NODE-OS-${version}-mac.${ext}"
+  title: "NØDE OS"
+
+win:
+  icon: build/icon.png
+  executableName: NODE-OS
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  artifactName: "NODE-OS-${version}-windows.${ext}"
+  # Installation en un clic, pour la personne seulement, sans droits
+  # d'administrateur — comme Discord ou Slack. Un poste d'entreprise verrouillé
+  # doit pouvoir l'installer sans ouvrir de ticket.
+  oneClick: true
+  perMachine: false
+  shortcutName: "NØDE OS"
+  uninstallDisplayName: "NØDE OS"
+  deleteAppDataOnUninstall: false

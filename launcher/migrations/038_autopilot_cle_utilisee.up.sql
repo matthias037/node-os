@@ -1,0 +1,27 @@
+-- 038 — Le worker peut horodater une clé, et RIEN D'AUTRE dessus.
+--
+-- ── Le défaut que cette migration répare ──────────────────────────────────────
+--
+-- ⚠️  `executerOccurrence` écrit `UPDATE autopilot_cles SET utilisee_le = now()`
+--     sous le rôle `nodeos_worker`, à qui 037 n'a donné que le SELECT sur cette
+--     table. L'ordre échouait donc en « permission denied » — mais APRÈS
+--     l'exécution de l'action, et AVANT `conclure("succes", …)`.
+--
+--     Conséquence exacte, et elle est mauvaise : l'e-mail partait, puis
+--     l'exception faisait enregistrer l'exécution en ÉCHEC. Le client aurait vu
+--     « Échouée » sur une automatisation qui fonctionne, à chaque passage, sans
+--     rien pour l'expliquer — et aurait fini par l'arrêter.
+--
+-- ── Pourquoi une colonne, et pas la table ────────────────────────────────────
+--
+-- ⚠️  `GRANT UPDATE ON autopilot_cles` laisserait le worker RÉÉCRIRE
+--     `api_secret_chiffre` — le secret qui fait agir une automatisation au nom
+--     d'une personne. Le worker exécute du code d'action ; lui ouvrir la table
+--     entière rendrait ce secret modifiable depuis le maillon le plus exposé du
+--     système.
+--
+--     Le droit par colonne est déjà la règle pour ce rôle ailleurs. Il garde ici
+--     ce qui compte : poser une clé reste un geste de l'utilisateur, jamais d'un
+--     traitement de fond.
+
+GRANT UPDATE (utilisee_le) ON autopilot_cles TO nodeos_worker;

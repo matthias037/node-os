@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Aucune ressource extérieure : cette page doit s'afficher précisément
+         quand le réseau manque. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>NØDE OS — pas de connexion</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --fond: #fafafa;
+        --texte: #171717;
+        --doux: #525252;
+        --accent: #c2410c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fond: #141414;
+          --texte: #f5f5f5;
+          --doux: #a3a3a3;
+        }
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        background: var(--fond);
+        color: var(--texte);
+        font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      main {
+        max-width: 26rem;
+        padding: 2rem;
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.15rem;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        color: var(--doux);
+      }
+      button {
+        margin-top: 1.5rem;
+        padding: 0.6rem 1.1rem;
+        border: 0;
+        border-radius: 0.6rem;
+        background: var(--accent);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--texte);
+        outline-offset: 2px;
+      }
+      #etat {
+        margin-top: 0.75rem;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Pas de connexion à NØDE OS</h1>
+      <p>L'application n'a pas pu joindre node-os.fr. Vérifiez votre connexion internet : elle réessaie toute seule.</p>
+      <button id="reessayer" type="button">Réessayer maintenant</button>
+      <p id="etat" aria-live="polite"></p>
+    </main>
+    <script>
+      // La page visée est relue et VÉRIFIÉE : cette page ne doit pouvoir
+      // renvoyer que vers node-os.fr, quoi qu'on mette dans son adresse.
+      const cible = (() => {
+        try {
+          const u = new URL(new URLSearchParams(location.search).get("cible"));
+          const produit = u.hostname === "node-os.fr" || u.hostname.endsWith(".node-os.fr");
+          return u.protocol === "https:" && produit ? u.toString() : "https://node-os.fr/login";
+        } catch {
+          return "https://node-os.fr/login";
+        }
+      })();
+
+      const reessayer = () => {
+        document.getElementById("etat").textContent = "Nouvelle tentative…";
+        location.replace(cible);
+      };
+
+      document.getElementById("reessayer").addEventListener("click", reessayer);
+      window.addEventListener("online", reessayer);
+      setTimeout(reessayer, 15000);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,344 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# NØDE OS — routage par chemin sur UNE SEULE origine.
+#
+# C'est la pièce maîtresse de l'architecture. Parce que le launcher et Frappe
+# sont servis sous le même nom de domaine, le cookie de session `sid` posé par
+# Frappe au moment du login est automatiquement valide pour /crm et /app :
+# aucun bridge d'authentification n'est nécessaire.
+#
+#   /api/method/*, /api/resource/*  → Frappe (API, dont /api/method/login)
+#   /app, /assets, /files           → Frappe (Desk ERPNext, statiques)
+#   /crm                            → le launcher (nos écrans, depuis le 05/09/2026)
+#   /socket.io/*                    → Frappe temps réel (upstream séparé en dev)
+#   tout le reste                   → launcher Next.js
+#
+# ⚠️  Ne JAMAIS router /api/* en entier vers Frappe : /api/credits appartient au
+#     launcher. N'élargir ces matchers qu'en connaissance de cause.
+# ⚠️  Ne JAMAIS placer le launcher sur un sous-domaine différent des apps
+#     Frappe : le cookie de session ne serait plus partagé.
+#
+# ── Upstreams ────────────────────────────────────────────────────────────────
+# Les deux topologies rencontrées ne pointent PAS au même endroit :
+#
+#   bench dev (`bench start`, image frappe/bench)
+#     FRAPPE_UPSTREAM=frappe:8000        ← werkzeug, sert aussi /assets
+#     FRAPPE_SOCKETIO_UPSTREAM=frappe:9000 ← processus Node distinct
+#
+#   frappe_docker (production)
+#     FRAPPE_UPSTREAM=frontend:8080      ← nginx, qui répartit lui-même
+#     FRAPPE_SOCKETIO_UPSTREAM=frontend:8080
+#
+# En dev, socket.io n'est PAS servi par le port 8000 : sans upstream distinct
+# le temps réel du CRM échoue silencieusement.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Fragment PARTAGÉ entre le développement et la production.
+#
+# Il ne déclare aucun site : seulement le routage, importé par `Caddyfile`
+# (développement) et `Caddyfile.prod` (production). Les deux différaient
+# auparavant par copie, et une correction apportée d'un seul côté produisait
+# une configuration qui marche en local et casse en ligne.
+# ─────────────────────────────────────────────────────────────────────────────
+
+(nodeos) {
+	encode zstd gzip
+
+	# ── TLS ───────────────────────────────────────────────────────────────────
+	# Aucune directive `tls` n'est nécessaire : dès que NODE_OS_DOMAIN est un
+	# domaine réel, Caddy obtient et renouvelle seul un certificat Let's Encrypt,
+	# et redirige HTTP vers HTTPS.
+	#
+	# ⚠️  Avec `localhost`, Caddy sert en HTTP simple ET les cookies marqués
+	#     `Secure` sont refusés par les navigateurs sur un domaine public —
+	#     personne ne peut plus se connecter. Vérifier NODE_OS_DOMAIN avant tout
+	#     déploiement.
+	#
+	# Prérequis côté DNS : un enregistrement A/AAAA du domaine vers l'IP du VPS,
+	# et les ports 80 et 443 joignables depuis Internet (le défi HTTP-01 de
+	# Let's Encrypt passe par le 80).
+
+	# ── En-têtes de sécurité ──────────────────────────────────────────────────
+	header {
+		# HSTS : 1 an. À n'activer qu'une fois le TLS confirmé fonctionnel — un
+		# navigateur qui a vu cet en-tête REFUSERA le HTTP pendant un an, y
+		# compris pour diagnostiquer.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		# Frappe Desk et le CRM utilisent des iframes internes : SAMEORIGIN, pas DENY.
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# N'annonce pas la version du serveur.
+		-Server
+	}
+
+	# ── Cookies : l'attribut Secure, posé à la sortie ─────────────────────────
+	#
+	# Frappe tourne sous gunicorn, qui ne croit `X-Forwarded-Proto` que s'il
+	# vient de la boucle locale ; Caddy lui parle depuis le réseau Docker. Frappe
+	# se croit donc en HTTP et n'ajoute JAMAIS `Secure` à ses cookies (`sid`,
+	# `full_name`, `user_id`, `system_user`) — et le launcher les recopie tels
+	# quels à la connexion. Mesuré le 17/09/2026 sur node-os.fr :
+	# `sid=…; HttpOnly; Path=/; SameSite=Lax`, sans Secure.
+	#
+	# HSTS empêche déjà un navigateur de renvoyer ce cookie en clair, mais c'est
+	# l'attribut qu'un audit ou un questionnaire d'assureur vérifie. On le pose
+	# ici, sur toute réponse servie en HTTPS, quel que soit l'amont qui l'a émise.
+	#
+	# ⚠️  Jamais en HTTP : en développement (`localhost:8899`), un cookie Secure
+	#     serait refusé par certains navigateurs et plus personne ne pourrait se
+	#     connecter. D'où le matcher sur le protocole.
+	# ⚠️  `defer` est indispensable : sans lui la réécriture s'exécute AVANT que
+	#     l'amont n'ait répondu, donc sur un en-tête qui n'existe pas encore.
+	# Frappe n'émettant jamais l'attribut, la réécriture ne le double pas.
+	@https protocol https
+	header @https {
+		defer
+		Set-Cookie "^((?:sid|full_name|user_id|system_user|user_image)=.*)$" "$1; Secure"
+	}
+
+	# ── Endpoints internes : jamais exposés publiquement ──────────────────────
+	# `/api/internal/*` déclenche les tâches de fond. Il est déjà protégé par
+	# INTERNAL_TASK_TOKEN, mais l'ordonnanceur l'appelle par le réseau Docker
+	# (`launcher:3000`) : rien ne justifie qu'il soit joignable depuis Internet.
+	# Le fermer ici évite d'exposer une surface de martèlement de l'API Frappe.
+	handle /api/internal/* {
+		respond 404
+	}
+
+	# ── Authentification par CLÉ D'API : refusée côté public ──────────────────
+	#
+	# Mesuré : un client Dirigeant est `System Manager` sur SON site, et Frappe
+	# lui laisse appeler `frappe.core.doctype.user.user.generate_keys`. Il peut
+	# donc se fabriquer une clé d'API — vérifié, HTTP 200 avec la clé en clair.
+	#
+	# Or une clé IGNORE les sessions : trois personnes peuvent s'en servir
+	# simultanément. Elle annule donc la limite d'une session par compte, et avec
+	# elle la facturation au siège.
+	#
+	# Fermer la génération de clés ne suffirait pas : le même compte peut écrire
+	# `api_key` directement via `/api/resource/User`. C'est l'USAGE qu'il faut
+	# refuser, et il n'a qu'une porte d'entrée — celle-ci.
+	#
+	# ⚠️  Aucun service interne n'est touché : le launcher et la plateforme
+	#     d'agents joignent Frappe DIRECTEMENT par son nom de conteneur
+	#     (`http://crm-frappe-1:8000`), sans passer par Caddy. Leurs clés de
+	#     service continuent donc de fonctionner.
+	#
+	# Aucun parcours client ne l'utilise non plus : navigateur, CRM et agent IA
+	# s'authentifient tous par le cookie de session.
+	@cle_api header Authorization token*
+	handle @cle_api {
+		respond 401 {
+			body `{"error":"api_key_auth_disabled","message":"L'authentification par cle d'API n'est pas disponible depuis Internet. Connectez-vous avec votre compte."}`
+			close
+		}
+	}
+
+	# Temps réel — déclaré avant @frappe car il vise un upstream différent.
+	handle /socket.io/* {
+		reverse_proxy {$FRAPPE_SOCKETIO_UPSTREAM:frappe:9000}
+	}
+
+	# ── Agents IA spécialisés ─────────────────────────────────────────────────
+	#
+	# `NODE-ai-agent-platform` (CRM). Servi sur la MÊME origine que le frontend,
+	# et c'est tout l'intérêt :
+	#
+	#   • le cookie de session Frappe circule. Il est propre à l'hôte : sur un
+	#     domaine distinct, le navigateur ne l'enverrait pas, et l'agent serait
+	#     incapable d'identifier le client — donc de facturer le bon compte ;
+	#   • le frontend peut utiliser des URLs RELATIVES, alors qu'il n'existe
+	#     qu'un seul bundle pour tous les sites clients. Une URL absolue le
+	#     figerait sur une entreprise ;
+	#   • aucun CORS à configurer.
+	#
+	# ⚠️  Ne couvre QUE /api/agent/*. L'API interne de NØDE OS vit sous
+	#     /api/internal/*, qui reste en 404 ci-dessus : c'est elle qui décide des
+	#     crédits, et elle ne doit jamais être joignable depuis Internet.
+	#
+	# ⚠️  ET SURTOUT : la plateforme d'agents porte 16 AUTRES routes
+	#     (/api/workflows/*, /api/webhooks/*, /api/settings, /api/linkedin/*,
+	#     le mount SSE /api/mcp) qui n'ont AUCUNE authentification — ni session,
+	#     ni jeton, ni filtre par tenant.
+	#
+	#     Elles ne dépendent PLUS de ce seul matcher : depuis
+	#     `middleware/routes_internes.py`, elles refusent par 404 tant que
+	#     `NODE_OS_ROUTES_INTERNES=1` n'est pas posé. Élargir ce bloc ne les
+	#     ouvre donc plus à lui seul — il fallait deux erreurs, il en faut
+	#     maintenant deux ET une variable d'environnement.
+	#
+	#     ⚠️  Poser ce drapeau ne les AUTHENTIFIE pas : il lève le verrou, rien
+	#         de plus. Avant de le poser en production, il faut
+	#         `resolve_agent_context` sur les workflows et les réglages, et une
+	#         signature partagée sur les webhooks — qui, venant de tiers, n'ont
+	#         ni session Frappe ni cookie.
+	#
+	# En développement la plateforme tourne sur l'hôte, hors Docker, d'où
+	# `host.docker.internal`. En production, elle rejoint le réseau Docker et
+	# cette variable vaut son nom de service.
+	handle /api/agent/* {
+		reverse_proxy {$AGENT_CRM_UPSTREAM:host.docker.internal:5001}
+	}
+
+	@frappe {
+		# API REST (dont /api/method/login et /api/method/logout).
+		path /api/method/* /api/resource/* /api/v2/*
+		# Interface : le Frappe Desk (ERPNext), qui reste le recours pour les
+		# cas rares — impression, champs que nos écrans ne demandent pas.
+		#
+		# ── ⚠️  /crm N'EST PLUS ICI, ET C'EST LE POINT DE BASCULE ────────────
+		#
+		#     `/crm` servait l'application Vue de Frappe CRM. Le launcher porte
+		#     désormais ses propres écrans CRM — mêmes doctypes, même API, même
+		#     backend — et ils ne peuvent vivre à cette adresse que si Caddy
+		#     cesse de la détourner : ce bloc est évalué AVANT le renvoi vers le
+		#     launcher, donc Next ne voyait jamais `/crm`.
+		#
+		#     Conséquence assumée : l'application Vue n'est plus joignable. Ses
+		#     doctypes, eux, restent intacts et accessibles par le Desk
+		#     (`/app/crm-lead`, `/app/crm-deal`) — même recours que `/app/erp`
+		#     pour l'ERP.
+		#
+		#     Pour revenir en arrière : remettre `/crm /crm/*` sur cette ligne.
+		#     Rien d'autre n'a changé côté Frappe.
+		path /app /app/*
+		# Statiques et fichiers servis par Frappe.
+		path /assets/* /files/* /private/files/*
+	}
+
+	# ── Ressources statiques de Frappe et de ses apps ────────────────────────
+	#
+	# ⚠️  INDISPENSABLE depuis le passage de `bench serve` à gunicorn.
+	#
+	#     `bench serve` (Werkzeug) servait lui-même /assets — c'est écrit plus
+	#     haut dans ce fichier. Gunicorn ne le fait PAS : en production, servir
+	#     les fichiers statiques est le travail du serveur web, pas de
+	#     l'application WSGI.
+	#
+	#     Sans ce bloc, TOUTES les interfaces sont cassées sans message clair :
+	#     le CRM reste bloqué sur « Chargement… » avec son logo en image brisée,
+	#     et le bureau ERP/RH s'affiche en assistant vide. Les fichiers existent
+	#     pourtant sur le disque — ils renvoyaient simplement 404 en HTTP.
+	#
+	# Servir ces fichiers ici est aussi bien plus rapide qu'à travers Python,
+	# et libère les workers gunicorn pour les vraies requêtes.
+	# ── Téléchargements : les installateurs de l'application de bureau ──────
+	#
+	# Servis depuis un dossier du SERVEUR (`/opt/nodeos/telechargements`, monté
+	# en lecture seule), jamais depuis l'image du launcher : des centaines de
+	# mégaoctets y seraient reconstruits et réexpédiés à chaque livraison.
+	#
+	# ⚠️  Pas de `browse` : la liste des fichiers n'est pas publiée. On
+	#     télécharge un nom connu, celui que donne la page /telecharger.
+	#
+	# Chaque nom porte sa version et n'est jamais remplacé
+	# (`desktop/scripts/publier.sh`) : il peut se garder un an en cache.
+	handle /telechargements/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		# Les vidéos se LISENT dans le navigateur (lien de la démo) ; tout le
+		# reste se télécharge.
+		@pas_video not path *.mp4
+		header @pas_video Content-Disposition "attachment"
+		# Les envois en cours portent un nom caché (`.<nom>.envoi`) : invisibles
+		# tant que leur empreinte n'a pas été vérifiée sur le serveur.
+		file_server {
+			hide .*
+		}
+	}
+
+	# ── NØDE CAD : la version web, et les installateurs réservés aux comptes ─
+	#
+	# Servis depuis le serveur (`/opt/nodeos/cad`, monté en lecture seule),
+	# comme les téléchargements : rien ne passe par l'image du launcher, et la
+	# page /cad ne coûte qu'un rendu (`ops/node-cad/publier.sh`).
+	#
+	# La version web est LIBRE, sans compte (décision du 24/10/2026). Trunk met
+	# une empreinte dans le nom des .js, .wasm et .css : eux se gardent un an.
+	# Tout le reste — index.html, sw.js, le manifeste, les icônes — se revalide,
+	# sinon une nouvelle version n'arriverait jamais.
+	redir /cad/app /cad/app/ 308
+	handle /cad/app/* {
+		root * /srv
+		@versionne path_regexp -[0-9a-f]{16,}(_bg)?\.(js|wasm|css)$
+		header @versionne Cache-Control "public, max-age=31536000, immutable"
+		@revalide not path_regexp -[0-9a-f]{16,}(_bg)?\.(js|wasm|css)$
+		header @revalide Cache-Control "no-cache"
+		file_server {
+			hide .*
+		}
+	}
+
+	# Les installateurs : Caddy demande d'abord au launcher si le visiteur a un
+	# compte NØDE CAD (`/api/cad/autorisation`, témoin `nodeos_cad`). Sans
+	# compte, le launcher répond par un renvoi vers /cad#telecharger, que Caddy
+	# transmet tel quel. Avec, le fichier part du disque, sans le launcher.
+	#
+	# ⚠️  Pas de cache partagé : un proxy qui garderait le fichier le servirait
+	#     ensuite à qui n'a pas de compte.
+	handle /cad/telechargements/* {
+		forward_auth launcher:3000 {
+			uri /api/cad/autorisation
+		}
+		root * /srv
+		header Cache-Control "private, no-store"
+		header Content-Disposition "attachment"
+		file_server {
+			hide .*
+		}
+	}
+
+	handle /assets/* {
+		root * /home/frappe/frappe-bench/sites
+		file_server
+	}
+
+	handle @frappe {
+		# Caddy conserve le Host d'origine et ajoute X-Forwarded-{For,Proto,Host},
+		# ce dont Frappe a besoin pour résoudre le site et générer ses URLs.
+		reverse_proxy {$FRAPPE_UPSTREAM:frappe:8000}
+	}
+
+	# Tout le reste : le launcher (/, /dashboard, /apps, /settings, /login,
+	# /api/credits, /_next/*).
+	handle {
+		reverse_proxy launcher:3000
+	}
+
+	# ── Journal d'accès ───────────────────────────────────────────────────────
+	#
+	# ── Pourquoi un fichier JSON et non plus `stderr` en console ──────────────
+	#
+	# Le format console est fait pour être lu par un humain pendant un
+	# développement. Il n'a pas de schéma stable, et `stderr` part dans le pilote
+	# de journalisation de Docker : rien à analyser, rien à conserver.
+	#
+	# fail2ban, lui, lit un FICHIER et applique une expression régulière à chaque
+	# ligne. Le JSON lui donne des champs nommés plutôt que des positions dans une
+	# chaîne — un changement de version de Caddy ne décale donc pas le sens des
+	# colonnes, ce qui ferait cesser de bannir sans que rien ne le signale.
+	#
+	# ⚠️  `client_ip` et non `remote_ip` : sur ce champ, Caddy applique sa liste
+	#     `trusted_proxies`. Elle est vide par défaut, donc un `X-Forwarded-For`
+	#     envoyé par le client est IGNORÉ et remplacé par l'adresse réelle —
+	#     vérifié en direct : douze tentatives avec douze en-têtes usurpés
+	#     différents ont toutes atterri dans le même seau de limitation.
+	#     Bannir sur une valeur usurpable reviendrait à laisser un attaquant
+	#     faire bannir l'adresse de son choix.
+	#
+	# ⚠️  Le jour où un CDN est placé devant (Cloudflare et consorts), il faudra
+	#     déclarer ses plages dans `trusted_proxies`. Sans cela, TOUS les clients
+	#     apparaîtront sous l'adresse du CDN : un seul visiteur agressif ferait
+	#     bannir l'ensemble du trafic.
+	log {
+		output file /var/log/caddy/access.log {
+			# Rotation tenue par Caddy : sans elle, le journal remplit le disque et
+			# c'est la base de données qui s'arrête en premier.
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format json
+	}
+}

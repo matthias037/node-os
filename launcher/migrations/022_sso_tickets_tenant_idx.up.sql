@@ -1,0 +1,26 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Index manquant sur sso_tickets.tenant_id
+-- ═══════════════════════════════════════════════════════════════════════════
+--
+-- `sso_tickets` porte une clé étrangère vers `tenants` en ON DELETE CASCADE,
+-- mais aucun index sur la colonne portante. PostgreSQL n'en crée pas tout seul :
+-- il indexe la clé référencée, jamais la référençante.
+--
+-- Conséquence : chaque suppression de tenant impose un parcours SÉQUENTIEL de
+-- `sso_tickets`, en tenant un verrou sur la ligne du tenant pendant ce temps. La
+-- table est petite aujourd'hui — les tickets expirent en 60 s — mais c'est
+-- précisément le genre de dette qui ne se voit qu'au moment où elle coûte cher.
+--
+-- Trouvé par `phase1-check` (« aucune colonne tenant_id sans index ») au premier
+-- déploiement réel. La table sœur `onboarding_brouillons`, créée le même jour,
+-- avait bien le sien : c'était un oubli, pas un choix.
+--
+-- ⚠️  `sso_tickets` reste VOLONTAIREMENT sans RLS, et figure à ce titre dans
+--     l'allowlist fermée de `phase1-check`. Un ticket est lu au retour de Google,
+--     à un instant où aucune session — donc aucun contexte tenant — n'existe
+--     encore. C'est un index d'amorçage, au même titre que `user_directory`.
+--     Sa sûreté ne vient pas de la RLS mais du jeton : imprévisible, à usage
+--     unique (consommé par un `DELETE … RETURNING` en une seule requête) et
+--     valable 60 secondes.
+
+CREATE INDEX IF NOT EXISTS sso_tickets_tenant_idx ON sso_tickets (tenant_id);

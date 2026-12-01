@@ -1,0 +1,63 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# SearXNG — le moteur de recherche libre de NØDE OS
+#
+# Sa demande du 14/10/2026 : « installe le moteur libre ». DuckDuckGo et Yahoo,
+# lus en direct par le launcher, se fermaient dès la deuxième recherche, pour
+# tout le serveur. SearXNG (logiciel libre, utilisé tel quel, comme un service
+# à côté) interroge une dizaine de moteurs à la fois et met de côté ceux qui
+# bloquent. Le launcher l'interroge en premier (`src/lib/web-search.ts`).
+#
+# ⚠️  Service INTERNE : aucun port publié, aucune route Caddy, et un réseau qu'il
+#     ne partage qu'avec le launcher. D'où le limiteur éteint : il n'a qu'un
+#     client, et ce client espace déjà ses recherches.
+# ⚠️  La clé secrète vient de l'environnement (SEARXNG_SECRET, dans le `.env` du
+#     serveur) — JAMAIS de ce fichier, qui est dans le dépôt.
+# ═════════════════════════════════════════════════════════════════════════════
+# Une liste COURTE et FERMÉE : la politique de confidentialité nomme les moteurs
+# où partent les mots cherchés. Ni traduction, ni conversion, ni encyclopédie :
+# des moteurs du web, et rien d'autre.
+#
+# ⚠️  Mesuré depuis le serveur le 14/10/2026 : Google (par son moteur
+#     programmable, « google cse »), Bing, DuckDuckGo et Yahoo répondent ; Brave
+#     (« too many requests »), Google en direct (« access denied ») et Qwant
+#     (CAPTCHA) refusent l'adresse du serveur — retirés. Ajouter un moteur, c'est
+#     changer la phrase de la politique de confidentialité.
+use_default_settings:
+  engines:
+    keep_only:
+      - google cse
+      - bing
+      - duckduckgo
+      - yahoo
+
+general:
+  instance_name: "NØDE OS"
+  debug: false
+  enable_metrics: false
+
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "fr-FR"
+  # Le launcher lit le JSON ; le HTML reste pour un coup d'œil à la main.
+  formats:
+    - html
+    - json
+
+outgoing:
+  # Un moteur lent ne retient pas les autres : 3 s chacun, 8 s pour la recherche.
+  request_timeout: 3.0
+  max_request_timeout: 8.0
+
+# Ceux que SearXNG laisse éteints par défaut : allumés ici.
+engines:
+  - name: bing
+    disabled: false
+  - name: yahoo
+    disabled: false

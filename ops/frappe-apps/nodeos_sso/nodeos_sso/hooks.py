@@ -1,0 +1,6 @@
+app_name = "nodeos_sso"
+app_title = "NODE OS SSO"
+app_publisher = "NODE OS"
+app_description = "Ouverture de session pour une identite deja verifiee par NODE OS."
+app_email = "contact@node-os.fr"
+app_license = "proprietary"

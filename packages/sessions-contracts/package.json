@@ -1,0 +1,17 @@
+{
+  "name": "@node-os/sessions-contracts",
+  "version": "0.1.0",
+  "description": "Shared TypeScript types and contract definitions for NØDE OS Sessions module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}

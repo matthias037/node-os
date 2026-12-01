@@ -1,0 +1,112 @@
+# ═════════════════════════════════════════════════════════════════════════════
+# NØDE OS — jails fail2ban.
+#
+# Déposé dans /etc/fail2ban/jail.d/ par ops/fail2ban/install.sh, qui y substitue
+# le chemin réel du journal de Caddy.
+#
+# ── Deux familles de jails, deux chaînes iptables différentes ────────────────
+#
+#   • SSH        → chaîne INPUT (action par défaut). Le démon tourne sur l'hôte,
+#                  son trafic ne traverse pas Docker.
+#   • HTTP       → chaîne DOCKER-USER (action `nodeos-docker-user`). Caddy est un
+#                  conteneur : un bannissement posé dans INPUT ne le verrait
+#                  jamais passer. Cf. le commentaire de l'action.
+#
+# Se tromper de chaîne ne produit AUCUNE erreur : fail2ban journalise ses
+# bannissements et l'attaquant continue de passer.
+# ═════════════════════════════════════════════════════════════════════════════
+
+[DEFAULT]
+
+# Chemin du journal d'accès de Caddy sur l'HÔTE. Substitué par install.sh, qui
+# refuse de continuer si le fichier n'existe pas — un `logpath` erroné laisse
+# fail2ban démarrer sans jamais rien lire, et donc sans jamais rien bannir.
+nodeos_caddy_log = @CADDY_LOG@
+
+# Adresses jamais bannies. La boucle locale et les réseaux Docker sont
+# indispensables : sans eux, un conteneur qui appelle un autre pourrait faire
+# bannir la passerelle Docker et couper TOUTE la pile d'un coup.
+#
+# ⚠️  Ajouter ici l'adresse fixe de l'administrateur si elle existe. Se bannir
+#     soi-même sur un VPS distant, c'est perdre l'accès jusqu'à la console de
+#     secours de l'hébergeur.
+ignoreip = 127.0.0.1/8 ::1 172.16.0.0/12 192.168.0.0/16 10.0.0.0/8
+
+# Durée de base. Volontairement courte : la plupart des sondes sont
+# opportunistes et passent à autre chose. C'est la récidive qui doit coûter cher.
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+
+# Un attaquant qui revient voit sa peine doubler à chaque fois, jusqu'à une
+# semaine. Un client qui s'est trompé de mot de passe, lui, ne revient pas.
+bantime.increment = true
+bantime.factor    = 2
+bantime.maxtime   = 1w
+
+# Suit le fichier plutôt que de le relire : la rotation de Caddy (roll_size)
+# crée un nouveau fichier, et un backend qui ne le détecte pas cesse
+# silencieusement de lire.
+backend = auto
+
+
+# ── SSH ──────────────────────────────────────────────────────────────────────
+#
+# Le gain principal de fail2ban. Même sur un port non standard — ce que
+# `ops/firewall.sh` recommande — les balayages de masse trouvent le service en
+# quelques heures.
+[sshd]
+enabled  = true
+port     = ssh
+# Généreux à dessein : une clé SSH mal chargée provoque plusieurs échecs
+# légitimes d'affilée avant que l'opérateur ne s'en rende compte.
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+
+
+# ── Authentification NØDE OS ─────────────────────────────────────────────────
+#
+# Le launcher limite déjà à 10 tentatives par 5 minutes et par IP, puis répond
+# 429. Le seuil est fixé AU-DESSUS pour ne bannir que celui qui persiste malgré
+# ce refus : un utilisateur qui cherche son mot de passe est freiné, pas coupé.
+[nodeos-auth]
+enabled  = true
+filter   = nodeos-auth
+logpath  = %(nodeos_caddy_log)s
+port     = http,https
+action   = nodeos-docker-user[name=nodeos-auth]
+maxretry = 12
+findtime = 10m
+bantime  = 1h
+
+
+# ── Martèlement malgré un refus explicite ────────────────────────────────────
+#
+# Vingt réponses 429 en cinq minutes : le client a été prié de ralentir vingt
+# fois et n'en tient pas compte. Peine plus lourde d'emblée, le signal étant
+# nettement moins ambigu qu'un mot de passe erroné.
+[nodeos-abuse]
+enabled  = true
+filter   = nodeos-abuse
+logpath  = %(nodeos_caddy_log)s
+port     = http,https
+action   = nodeos-docker-user[name=nodeos-abuse]
+maxretry = 20
+findtime = 5m
+bantime  = 2h
+
+
+# ── Balayage automatisé ──────────────────────────────────────────────────────
+#
+# Chemins qui n'ont jamais existé sur NØDE OS. Aucune indulgence utile ici :
+# personne ne demande /.env ou /wp-login.php par accident.
+[nodeos-scan]
+enabled  = true
+filter   = nodeos-scan
+logpath  = %(nodeos_caddy_log)s
+port     = http,https
+action   = nodeos-docker-user[name=nodeos-scan]
+maxretry = 5
+findtime = 10m
+bantime  = 1d

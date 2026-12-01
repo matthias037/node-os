@@ -1,0 +1,58 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Fins de ligne — le dépôt doit survivre à un poste Windows
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ── Pourquoi ce fichier est nécessaire ──────────────────────────────────────
+#
+# Plusieurs fichiers de ce dépôt sont montés TELS QUELS dans des conteneurs
+# Linux, puis exécutés :
+#
+#   docker-compose.yml   ./ops/scheduler.sh          → sh du conteneur alpine
+#   docker-compose.yml   ./ops/site-provisioner/…py  → python3 du bench
+#   docker-compose.yml   ./postgres/init/*.sh        → entrypoint de l'image postgres
+#   Caddyfile, *.json                                 → lus par Caddy
+#
+# Sur un poste Windows, git convertit par défaut les fins de ligne en CRLF au
+# checkout. Un script shell ainsi converti échoue dans le conteneur avec un
+# message qui ne désigne pas sa cause :
+#
+#     bash: /workspace/docker/init.sh: /bin/bash^M: bad interpreter
+#
+# ⚠️  Le `^M` est invisible dans la plupart des éditeurs, et le fichier paraît
+#     parfaitement normal. C'est plusieurs heures de recherche pour une cause
+#     qui n'est pas dans le code.
+#
+# `eol=lf` force le checkout en LF quelle que soit la plateforme et quelle que
+# soit la configuration `core.autocrlf` du poste.
+
+# Par défaut : git normalise en LF dans le dépôt, et laisse la plateforme
+# décider au checkout pour les fichiers ordinaires.
+* text=auto
+
+# ── Fichiers EXÉCUTÉS dans un conteneur Linux : LF obligatoire ──────────────
+*.sh    text eol=lf
+*.py    text eol=lf
+*.mjs   text eol=lf
+Dockerfile        text eol=lf
+Dockerfile.*      text eol=lf
+Caddyfile         text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+.env.example      text eol=lf
+
+# ── Lus par PostgreSQL et par le runner de migrations ───────────────────────
+*.sql   text eol=lf
+
+# ── Binaires : jamais convertis ─────────────────────────────────────────────
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.svg   text eol=lf
+*.pdf   binary
+*.woff  binary
+*.woff2 binary
+*.mp4   binary
+*.wav   binary
+*.m4a   binary

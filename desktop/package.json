@@ -1,0 +1,22 @@
+{
+  "name": "nodeos-desktop",
+  "productName": "NØDE OS",
+  "version": "1.0.0",
+  "description": "L'application de bureau de NØDE OS, pour macOS et Windows.",
+  "author": "NØDE OS",
+  "homepage": "https://node-os.fr",
+  "private": true,
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "demarrer": "electron .",
+    "icone": "sh scripts/generer-icone.sh",
+    "mac": "electron-builder --mac",
+    "mac:signe": "electron-builder --mac -c.mac.notarize=true",
+    "windows": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "44.3.0",
+    "electron-builder": "26.15.3"
+  }
+}

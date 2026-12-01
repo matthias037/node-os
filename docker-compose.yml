@@ -1,0 +1,606 @@
+# NØDE OS — launcher déployé à côté de la stack Frappe existante.
+#
+# Le réseau Frappe est déclaré `external` : il doit déjà exister et contenir les
+# conteneurs Frappe, pour que Caddy puisse joindre à la fois le launcher et
+# Frappe par leur nom de service.
+#
+#   docker network ls                      # trouver le nom réel du réseau
+#   docker compose up -d --build launcher
+#
+# Valeurs par défaut = la stack de dev locale (bench, projet compose `crm`).
+# Pour une instance frappe_docker de production, surcharger dans un `.env` :
+#
+#   FRAPPE_NETWORK=frappe_default
+#   FRAPPE_UPSTREAM=frontend:8080
+#   FRAPPE_SOCKETIO_UPSTREAM=frontend:8080
+
+services:
+  # ── Base multi-tenant : tenants, utilisateurs, crédits, file de retry ────────
+  # Aucun `ports:` : la base n'est joignable que par le réseau Docker interne.
+  postgres:
+    image: postgres:16-alpine
+    container_name: node-os-postgres
+    restart: unless-stopped
+    environment:
+      # Compte d'AMORÇAGE seulement. L'image le crée superutilisateur, et un
+      # superutilisateur contourne la RLS quoi qu'il arrive : il ne doit donc
+      # jamais posséder les tables ni exécuter les migrations. Son unique rôle
+      # est de lancer postgres/init/00-create-owner.sh.
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER manquant — copier .env.example en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant — copier .env.example en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-nodeos}
+      # Mot de passe du propriétaire NON superutilisateur, créé à l'init.
+      OWNER_DB_PASSWORD: ${OWNER_DB_PASSWORD:?OWNER_DB_PASSWORD manquant — copier .env.example en .env}
+      # ⚠️  Lu UNIQUEMENT à la création du volume. Absent ce jour-là, le rôle
+      #     `nodeos_backup` n'existe jamais et toute sauvegarde échoue.
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:?BACKUP_DB_PASSWORD manquant — sans lui, aucune sauvegarde possible}
+      # Rôle de lecture globale du tableau de bord d'exploitation. Créé au même
+      # moment que nodeos_backup, et pour la même raison : seul un
+      # superutilisateur peut accorder BYPASSRLS.
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:?ADMIN_DB_PASSWORD manquant — copier .env.example en .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Scripts d'initialisation, joués une seule fois à la création du volume.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    expose:
+      - "5432"
+    networks:
+      - frappe_network
+
+  launcher:
+    build:
+      context: ./launcher
+      args:
+        # Doit rester vide : le navigateur appelle l'API Frappe sur la même
+        # origine que le launcher (cf. Caddyfile).
+        NEXT_PUBLIC_FRAPPE_BASE_URL: ""
+    image: node-os-launcher:latest
+    container_name: node-os-launcher
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      FRAPPE_INTERNAL_URL: ${FRAPPE_INTERNAL_URL:?FRAPPE_INTERNAL_URL manquant — copier .env.example en .env}
+      # Surcharge ponctuelle de l'adresse de Frappe, prioritaire sur la
+      # précédente. Sert à pointer un second serveur (diagnostic, bascule
+      # multi-site) sans toucher au reste de la configuration.
+      FRAPPE_SERVER_URL: ${FRAPPE_SERVER_URL:-}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      # Connexion Microsoft 365. Vides = le bouton n'est pas affiché.
+      MICROSOFT_OAUTH_CLIENT_ID: ${MICROSOFT_OAUTH_CLIENT_ID:-}
+      MICROSOFT_OAUTH_CLIENT_SECRET: ${MICROSOFT_OAUTH_CLIENT_SECRET:-}
+      # Comptes reliés pour l'agenda (Outlook par Microsoft 365, Google Agenda) : à
+      # qui chaque liaison est ouverte.
+      # ⚠️  Vide = PERSONNE, à l'inverse de SUPERPDP_ESPACES. Identifiants
+      # d'entreprise séparés par des virgules ; « * » le jour où elle a fait ses
+      # preuves sur un vrai compte. Voir ops/AGENDAS-RELIES.md.
+      MICROSOFT365_ESPACES: ${MICROSOFT365_ESPACES:-}
+      GOOGLE_AGENDA_ESPACES: ${GOOGLE_AGENDA_ESPACES:-}
+      # L'envoi d'e-mails depuis une boîte Microsoft 365 : son PROPRE réglage,
+      # même grammaire — l'agenda ouvert n'ouvre pas le courrier.
+      MICROSOFT365_COURRIER_ESPACES: ${MICROSOFT365_COURRIER_ESPACES:-}
+      # L'import des contacts dans le CRM (lecture UNIQUE du carnet Google ou
+      # Outlook d'une personne, à sa demande) : un réglage par fournisseur, même
+      # grammaire. Voir ops/IMPORT-CONTACTS.md.
+      GOOGLE_CONTACTS_ESPACES: ${GOOGLE_CONTACTS_ESPACES:-}
+      MICROSOFT365_CONTACTS_ESPACES: ${MICROSOFT365_CONTACTS_ESPACES:-}
+      # Le rangement des documents (devis et factures déposés dans le Google
+      # Drive, le OneDrive ou le Dropbox du Dirigeant) : un réglage par
+      # fournisseur, même grammaire. Voir ops/RANGEMENT-DOCUMENTS.md.
+      GOOGLE_DRIVE_ESPACES: ${GOOGLE_DRIVE_ESPACES:-}
+      MICROSOFT365_FICHIERS_ESPACES: ${MICROSOFT365_FICHIERS_ESPACES:-}
+      # Dropbox a sa propre application (clé + secret) : sans les DEUX, le
+      # bouton n'est pas proposé, quel que soit le réglage d'ouverture.
+      DROPBOX_APP_KEY: ${DROPBOX_APP_KEY:-}
+      DROPBOX_APP_SECRET: ${DROPBOX_APP_SECRET:-}
+      DROPBOX_ESPACES: ${DROPBOX_ESPACES:-}
+      # WhatsApp, pour prévenir l'équipe d'une entreprise : un seul numéro
+      # expéditeur, le nôtre. Les CINQ premiers réglages, ou rien ; puis
+      # l'ouverture (même grammaire), le plafond mensuel par entreprise et le
+      # nom du modèle déclaré chez Meta. Voir ops/WHATSAPP.md.
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_BUSINESS_ACCOUNT_ID: ${WHATSAPP_BUSINESS_ACCOUNT_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_ESPACES: ${WHATSAPP_ESPACES:-}
+      WHATSAPP_PLAFOND_MENSUEL: ${WHATSAPP_PLAFOND_MENSUEL:-}
+      WHATSAPP_MODELE: ${WHATSAPP_MODELE:-}
+      # L'affichage des rendez-vous (ceux d'aujourd'hui et de demain, LUS dans
+      # l'agenda de la personne à l'ouverture de son accueil, à sa demande) : un
+      # réglage par fournisseur, même grammaire. Voir ops/RENDEZ-VOUS.md.
+      GOOGLE_RENDEZVOUS_ESPACES: ${GOOGLE_RENDEZVOUS_ESPACES:-}
+      MICROSOFT365_RENDEZVOUS_ESPACES: ${MICROSOFT365_RENDEZVOUS_ESPACES:-}
+      # La réception des messages d'une boîte Microsoft 365 (copiés dans la
+      # messagerie de NØDE OS, à la demande de son titulaire) : son PROPRE
+      # réglage, même grammaire — l'envoi ouvert n'ouvre pas la réception.
+      # Voir ops/RECEPTION-MICROSOFT-365.md.
+      MICROSOFT365_RECEPTION_ESPACES: ${MICROSOFT365_RECEPTION_ESPACES:-}
+      # La lecture des dossiers par l'assistant (les dossiers de son Drive ou de
+      # son OneDrive qu'une personne lui OUVRE, à sa demande) : un réglage par
+      # fournisseur, même grammaire — le rangement ouvert ne l'ouvre pas.
+      # Voir ops/LECTURE-DOSSIERS.md.
+      GOOGLE_DOSSIERS_ESPACES: ${GOOGLE_DOSSIERS_ESPACES:-}
+      MICROSOFT365_DOSSIERS_ESPACES: ${MICROSOFT365_DOSSIERS_ESPACES:-}
+      # Les Documents d'entreprise (forfait Pro Business) : à qui la page de
+      # dépôt est ouverte. Même grammaire. Voir docs/documents-entreprise.md.
+      DOCUMENTS_ENTREPRISE_ESPACES: ${DOCUMENTS_ENTREPRISE_ESPACES:-}
+      # Les visites guidées des nouveaux venus (le tour de l'accueil, un geste
+      # par logiciel). Même grammaire : vide = fermées à tous, des identifiants
+      # d'entreprise = celles-là, `*` = tout le monde. Voir ops/VISITE-GUIDEE.md.
+      VISITES_GUIDEES_ESPACES: ${VISITES_GUIDEES_ESPACES:-}
+      ACCOMPAGNEMENT_ESPACES: ${ACCOMPAGNEMENT_ESPACES:-}
+      # Les marchés publics du CRM (les annonces du BOAMP, triées d'après le
+      # métier de l'entreprise). Même grammaire : vide = fermés à tous, des
+      # identifiants d'entreprise = celles-là, `*` = tout le monde.
+      # Voir ops/MARCHES-PUBLICS.md.
+      MARCHES_PUBLICS_ESPACES: ${MARCHES_PUBLICS_ESPACES:-}
+      # La veille des marchés publics (pastille, dates rectifiées, affaire qui suit
+      # les rectificatifs) : un réglage à part, qui se cumule au précédent.
+      MARCHES_VEILLE_ESPACES: ${MARCHES_VEILLE_ESPACES:-}
+      # Le tableau de bord d'un marché (avancement, acheteur, concurrence) et
+      # l'assistant des marchés : un réglage à part, qui se cumule au premier.
+      MARCHES_TABLEAU_ESPACES: ${MARCHES_TABLEAU_ESPACES:-}
+      # Le plafond, par jour, des fiches que l'assistant des marchés écrit (vide = 300).
+      MARCHES_FICHES_PAR_JOUR: ${MARCHES_FICHES_PAR_JOUR:-}
+      # NØDE Mail : le rendez-vous qu'un message reçu fixe, relevé par l'IA à
+      # l'ouverture du message et proposé (« Ajouter à l'agenda »). Même grammaire.
+      # Voir ops/PROPOSITIONS-MAIL.md.
+      MAIL_PROPOSITIONS_ESPACES: ${MAIL_PROPOSITIONS_ESPACES:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:?MISTRAL_API_KEY manquant — copier .env.example en .env}
+      # Volume des enregistrements des Sessions IA. Hors de PostgreSQL : une
+      # heure de réunion pèse ~30 Mo, et une base n'est pas un serveur de
+      # fichiers. Le chemin stocké en base est RELATIF à ce point de montage.
+      SESSIONS_AUDIO_DIR: /data/sessions
+      # Volume des originaux des Documents d'entreprise : même raison, des
+      # fichiers jusqu'à 20 Mo. Le chemin stocké en base (`<entreprise>/<document>`)
+      # est RELATIF à ce point de montage.
+      DOCUMENTS_DIR: /data/documents
+      # Requêtes applicatives : rôle non-propriétaire, donc soumis à la RLS.
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL manquant — copier .env.example en .env}
+      # Tâches de fond (retry Frappe) : mêmes contraintes, avec une policy
+      # explicite d'accès inter-tenant limitée à frappe_sync_queue.
+      DATABASE_URL_WORKER: ${DATABASE_URL_WORKER:?DATABASE_URL_WORKER manquant — copier .env.example en .env}
+      # Lecture globale, réservée à /admin. Absent = tableau de bord indisponible,
+      # le reste de l'application fonctionne normalement.
+      DATABASE_URL_ADMIN: ${DATABASE_URL_ADMIN:-}
+      # Vide = /admin répond 404 pour tout le monde, y compris connecté.
+      NODE_OS_ADMIN_EMAILS: ${NODE_OS_ADMIN_EMAILS:-}
+      # `1` ouvre /admin/design (planche de charte, données fictives) sans
+      # session. Développement UNIQUEMENT — absente, la page exige d'être
+      # super-administrateur. Ne jamais la poser sur le serveur public.
+      NODE_OS_DESIGN_PREVIEW: ${NODE_OS_DESIGN_PREVIEW:-}
+      # Vide = les modules non conformes (paie) restent accessibles, coiffés
+      # d'une réserve. `masquer` les retire complètement. Cf. .env.example.
+      NODE_OS_MODULES_NON_CONFORMES: ${NODE_OS_MODULES_NON_CONFORMES:-}
+      FRAPPE_API_KEY: ${FRAPPE_API_KEY:-}
+      FRAPPE_API_SECRET: ${FRAPPE_API_SECRET:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_ESSENTIEL: ${STRIPE_PRICE_ESSENTIEL:-}
+      # NØDE IA de NØDE CAD (24/10/2026) : son prix, et sa clé Mistral (repli : MISTRAL_API_KEY).
+      STRIPE_PRICE_NODE_CAD_IA: ${STRIPE_PRICE_NODE_CAD_IA:-}
+      NODE_CAD_MISTRAL_API_KEY: ${NODE_CAD_MISTRAL_API_KEY:-}
+      STRIPE_PRICE_STARTER: ${STRIPE_PRICE_STARTER:-}
+      STRIPE_PRICE_PRO_BUSINESS: ${STRIPE_PRICE_PRO_BUSINESS:-}
+      STRIPE_PRICE_STARTER_ANNUEL: ${STRIPE_PRICE_STARTER_ANNUEL:-}
+      STRIPE_PRICE_PRO_BUSINESS_ANNUEL: ${STRIPE_PRICE_PRO_BUSINESS_ANNUEL:-}
+      # ⚠️  Les prix des recharges étaient ABSENTS de ce bloc : renseignés dans
+      #     .env, ils n'atteignaient jamais le conteneur, et les quatre packs
+      #     restaient inachetables sans le moindre message d'erreur côté client.
+      STRIPE_PRICE_PACK_1K: ${STRIPE_PRICE_PACK_1K:-}
+      STRIPE_PRICE_PACK_4K: ${STRIPE_PRICE_PACK_4K:-}
+      STRIPE_PRICE_PACK_10K: ${STRIPE_PRICE_PACK_10K:-}
+      STRIPE_PRICE_PACK_30K: ${STRIPE_PRICE_PACK_30K:-}
+      # TVA automatique. Cf. .env.example : à 1 avant tout encaissement réel.
+      STRIPE_AUTOMATIC_TAX: ${STRIPE_AUTOMATIC_TAX:-0}
+      # Lu par /api/internal/tls-ask pour autoriser le certificat du domaine
+      # racine. Sans elle, le contrôle refusait la plateforme elle-même.
+      NODE_OS_DOMAIN: ${NODE_OS_DOMAIN:-}
+      NODE_OS_PUBLIC_URL: ${NODE_OS_PUBLIC_URL:-http://localhost:8899}
+      INTERNAL_TASK_TOKEN: ${INTERNAL_TASK_TOKEN:-}
+      SESSIONS_STORAGE_KEY: ${SESSIONS_STORAGE_KEY:-}
+      # Multi-site : domaine racine des sous-domaines clients, et clé de
+      # chiffrement des identifiants d'API stockés par tenant.
+      TENANT_DOMAIN: ${TENANT_DOMAIN:-localhost}
+      FRAPPE_DEFAULT_SITE: ${FRAPPE_DEFAULT_SITE:-}
+      LAUNCHER_ENCRYPTION_KEY: ${LAUNCHER_ENCRYPTION_KEY:-}
+      SITE_PROVISIONER_URL: ${SITE_PROVISIONER_URL:-http://node-os-site-provisioner:8100}
+      SITE_PROVISIONER_TOKEN: ${SITE_PROVISIONER_TOKEN:-}
+      # Envoi d'e-mails de la plateforme (invitations). Vides = pas d'envoi :
+      # l'écran Équipe propose alors le lien à transmettre soi-même.
+      # ⚠️  Les devis et factures ne passent PAS par là : ils partent de la
+      #     messagerie du client, via Frappe.
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # Une boîte par famille de messages automatiques — facultatif : vides,
+      # tout part de MAIL_FROM. L'adresse seule suffit (elle prend le nom affiché
+      # de MAIL_FROM). Chaque boîte s'authentifie pour elle-même.
+      MAIL_FROM_NOTIFICATIONS: ${MAIL_FROM_NOTIFICATIONS:-}
+      MAIL_FROM_FACTURATION: ${MAIL_FROM_FACTURATION:-}
+      MAIL_FROM_NOUVEAUTES: ${MAIL_FROM_NOUVEAUTES:-}
+      # Où arrive la réponse d'un destinataire (les boîtes d'envoi ne sont pas lues).
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Le mot de passe d'une boîte de famille, s'il n'est pas celui de
+      # SMTP_PASSWORD. Vides = SMTP_PASSWORD sert pour toutes.
+      SMTP_PASSWORD_NOTIFICATIONS: ${SMTP_PASSWORD_NOTIFICATIONS:-}
+      SMTP_PASSWORD_FACTURATION: ${SMTP_PASSWORD_FACTURATION:-}
+      SMTP_PASSWORD_NOUVEAUTES: ${SMTP_PASSWORD_NOUVEAUTES:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      # Facturation électronique : l'application OAuth de NØDE OS chez la
+      # plateforme agréée (SUPER PDP). Vides = la fonction n'apparaît nulle part.
+      # C'est la CLÉ qui décide du bac à sable ou de la production, pas une URL.
+      # Posées par `ops/set-superpdp.sh` — jamais à la main dans ce fichier.
+      SUPERPDP_CLIENT_ID: ${SUPERPDP_CLIENT_ID:-}
+      SUPERPDP_CLIENT_SECRET: ${SUPERPDP_CLIENT_SECRET:-}
+      # Ouverture progressive : identifiants d'entreprise séparés par des virgules.
+      # Vide = tous les espaces dont le forfait inclut la gestion. À garder
+      # resserré tant que la clé ci-dessus est celle du bac à sable.
+      SUPERPDP_ESPACES: ${SUPERPDP_ESPACES:-}
+      # L'espace de l'entreprise qui DÉTIENT l'application chez la plateforme : lui
+      # seul se relie par l'accès propre de l'application, sans l'assistant
+      # d'autorisation. UN identifiant, jamais une liste — cet accès ouvre
+      # l'entreprise de l'exploitant. Vide = personne.
+      SUPERPDP_ESPACE_PROPRIETAIRE: ${SUPERPDP_ESPACE_PROPRIETAIRE:-}
+      # Identité affichée en pied des e-mails (cf. .env.example).
+      NODE_OS_EDITEUR_LEGAL: ${NODE_OS_EDITEUR_LEGAL:-NØDE OS}
+      NODE_OS_ANNEE_CREATION: ${NODE_OS_ANNEE_CREATION:-}
+      NODE_OS_URL_CONFIDENTIALITE: ${NODE_OS_URL_CONFIDENTIALITE:-}
+      NODE_OS_URL_CONDITIONS: ${NODE_OS_URL_CONDITIONS:-}
+    expose:
+      - "3000"
+    ports:
+      # ── Port de DÉVELOPPEMENT, boucle locale uniquement ────────────────────
+      #
+      # Les plateformes d'agents (`NODE-ai-agent-platform`) tournent hors Docker
+      # pendant le développement et doivent joindre `/api/internal/agent/*`.
+      # Sur macOS, les adresses IP des conteneurs ne sont pas routables depuis
+      # l'hôte : sans ce port, elles reçoivent un refus de connexion, que le
+      # client traduit — correctement — par « service de facturation
+      # indisponible », donc un refus de servir l'IA.
+      #
+      # ⚠️  `127.0.0.1:` en préfixe est essentiel : sans lui, Docker publierait
+      #     sur 0.0.0.0 et l'API interne serait joignable depuis le réseau
+      #     local, en contournant Caddy qui la bloque.
+      #
+      # ABSENT de docker-compose.prod.yml, délibérément : en production les
+      # plateformes d'agents sont des conteneurs du réseau `frappe_network` et
+      # joignent `node-os-launcher:3000` directement.
+      - "127.0.0.1:${LAUNCHER_LOOPBACK_PORT:-3001}:3000"
+    networks:
+      - frappe_network
+    volumes:
+      - sessions_audio:/data/sessions
+      - documents_entreprise:/data/documents
+
+  # ── Créateur de sites Frappe ────────────────────────────────────────────────
+  #
+  # Chaque tenant a son propre site Frappe (= sa propre base). `bench new-site`
+  # étant une commande CLI, il faut un canal pour la déclencher depuis le
+  # launcher — sans lui donner le socket Docker, qui reviendrait à lui confier
+  # l'hôte entier.
+  #
+  # Ce conteneur utilise la MÊME image et le MÊME volume de bench que Frappe,
+  # sans toucher au conteneur Frappe existant qui sert déjà des clients.
+  #
+  # ⚠️  Aucun `ports:` — joignable uniquement par le réseau Docker interne. Il
+  #     crée des bases de données : il n'a rien à faire sur l'hôte.
+  site-provisioner:
+    image: frappe/bench:latest
+    container_name: node-os-site-provisioner
+    restart: unless-stopped
+    user: frappe
+    working_dir: /home/frappe/frappe-bench
+    environment:
+      BENCH_DIR: /home/frappe/frappe-bench
+      PORT: "8100"
+      # Liste blanche des applications installables. `hrms` porte les ressources
+      # humaines (Employés, Congés, Paie, Notes de frais, Présences) — ERPNext ne
+      # les contient PAS. Sans lui ici, le provisionneur écarte silencieusement la
+      # demande et le client paie un module RH inexistant.
+      # L'ORDRE de cette liste ne fait rien : c'est `appsForPlan()` qui l'impose.
+      SITE_APPS: erpnext,hrms,crm,nodeos_sso
+      SITE_COMMAND_TIMEOUT_S: ${SITE_COMMAND_TIMEOUT_S:-600}
+      # ── Adresse publique d'un site, écrite dans son `host_name` ─────────────
+      #
+      # Frappe s'en sert pour joindre SES PROPRES ressources avant de rendre un
+      # PDF : sans elle, `wkhtmltopdf` vise `http://<site>:8000`, où gunicorn ne
+      # sert pas `/assets`, et tout envoi de devis ou de facture par e-mail
+      # échoue sur `HostNotFoundError`.
+      #
+      # En dev, Caddy est publié sur 8899 — d'où le port. En production, laisser
+      # le port vide : l'adresse est `https://<site>`.
+      SITE_PUBLIC_SCHEME: ${SITE_PUBLIC_SCHEME:-http}
+      SITE_PUBLIC_PORT: ${SITE_PUBLIC_PORT:-${NODE_OS_HTTP_PORT:-80}}
+      SITE_PROVISIONER_TOKEN: ${SITE_PROVISIONER_TOKEN:?SITE_PROVISIONER_TOKEN manquant — copier .env.example en .env}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD manquant — mot de passe root de la MariaDB de Frappe}
+    volumes:
+      - frappe_bench_data:/home/frappe/frappe-bench
+      # Source des apps développées hors du bench. `apps/crm` est un lien
+      # symbolique vers /workspace : sans ce montage, le lien est rompu et
+      # `install-app crm` échoue sur « No module named 'crm' ».
+      # Lecture seule : installer une app écrit dans la base du site, pas dans
+      # son code source.
+      - ${FRAPPE_WORKSPACE_DIR:?FRAPPE_WORKSPACE_DIR manquant — dossier hôte monté sur /workspace par la stack Frappe}:/workspace:ro
+      - ./ops/site-provisioner/server.py:/opt/provisioner.py:ro
+    command: ["python3", "/opt/provisioner.py"]
+    expose:
+      - "8100"
+    # ── 2 Go, et non 512 Mo ─────────────────────────────────────────────────
+    #
+    # `bench get-app hrms` a été TUÉ par l'ordonnanceur mémoire (code 137) à la
+    # construction des assets : Vite compile le frontend d'une application
+    # entière, ce qui dépasse largement 512 Mo. Le téléchargement réussissait,
+    # la compilation échouait, et l'application restait inutilisable.
+    #
+    # C'est un plafond, pas une réservation : le conteneur consomme ~30 Mo au
+    # repos et ne mobilise ces 2 Go que pendant une installation.
+    mem_limit: 2g
+    cpus: "1.0"
+    networks:
+      - frappe_network
+
+  # ── Agent IA du CRM ─────────────────────────────────────────────────────────
+  #
+  # Agent SPÉCIALISÉ, rattaché au logiciel CRM. Il ne connaît ni les forfaits ni
+  # les crédits : il demande une autorisation au launcher avant chaque
+  # sollicitation, puis lui rapporte les jetons consommés.
+  #
+  # La conversation généraliste ne passe PAS par ici — elle est servie par
+  # l'orchestrateur du launcher. Un agent par logiciel, un LLM pour le reste.
+  #
+  # ⚠️  Aucun `ports:` — joignable uniquement par Caddy, sur /api/agent/*.
+  agent-crm:
+    build:
+      context: ${AGENT_CRM_DIR:-../NODE-ai-agent-platform}
+    image: node-os-agent-crm:latest
+    container_name: node-os-agent-crm
+    restart: unless-stopped
+    depends_on:
+      - launcher
+    environment:
+      # Dans le réseau Docker : plus besoin du port publié sur la boucle locale.
+      NODEOS_INTERNAL_URL: http://launcher:3000
+      INTERNAL_TASK_TOKEN: ${INTERNAL_TASK_TOKEN:?INTERNAL_TASK_TOKEN manquant — copier .env.example en .env}
+      # Refuse toute lecture Frappe hors contexte tenant, plutôt que de retomber
+      # sur le site par défaut — donc sur la base d'un autre client.
+      REQUIRE_TENANT_SCOPE: "1"
+      CRM_URL: ${FRAPPE_INTERNAL_URL:-http://crm-frappe-1:8000}
+      # ⚠️  `:?` et NON `:-`. Le `.env` de la plateforme est aussi monté plus bas,
+      #     mais il ne sert PAS de recours : `load_dotenv()` est appelé sans
+      #     `override`, et une variable vide compte comme « déjà définie ». Un
+      #     `${MISTRAL_API_KEY:-}` vide masquait donc la valeur du fichier monté,
+      #     l'agent perdait Mistral en silence et retombait sur un Ollama absent.
+      #     Échouer au démarrage est visible ; une IA muette ne l'est pas.
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:?MISTRAL_API_KEY manquant — copier .env.example en .env}
+    volumes:
+      # Monté, jamais copié dans l'image : elle resterait sinon porteuse des
+      # clés, y compris dans le cache de build.
+      - ${AGENT_CRM_DIR:-../NODE-ai-agent-platform}/.env:/app/.env:ro
+    expose:
+      - "5001"
+    mem_limit: 1g
+    cpus: "1.0"
+    networks:
+      - frappe_network
+
+  # ── Ordonnanceur des tâches de fond ─────────────────────────────────────────
+  #
+  # ⚠️  SANS LUI, L'INSCRIPTION NE SE TERMINE JAMAIS.
+  #
+  # `provisionTenantWithManager` enfile `provision_site` puis `provision_tenant`
+  # et rend la main aussitôt — c'est ce qui évite qu'une panne de Frappe bloque
+  # une inscription. Mais quelqu'un doit dépiler la file. Ce quelqu'un, c'est ce
+  # conteneur.
+  #
+  # Il était défini dans docker-compose.prod.yml et absent d'ici : en
+  # développement, la file ne se vidait que si on appelait le worker à la main.
+  # Un nouveau client voyait donc son écran de suivi tourner indéfiniment, sans
+  # site, sans compte et sans logiciels.
+  #
+  # Il surveille aussi /api/health et alerte sur les abandons définitifs.
+  scheduler:
+    image: alpine:3.20
+    container_name: node-os-scheduler
+    restart: unless-stopped
+    depends_on:
+      - launcher
+    environment:
+      LAUNCHER_URL: http://launcher:3000
+      INTERNAL_TASK_TOKEN: ${INTERNAL_TASK_TOKEN:?INTERNAL_TASK_TOKEN manquant — copier .env.example en .env}
+      SYNC_INTERVAL_SECONDS: ${SYNC_INTERVAL_SECONDS:-60}
+      HEALTH_INTERVAL_SECONDS: ${HEALTH_INTERVAL_SECONDS:-300}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ./ops/scheduler.sh:/scheduler.sh:ro
+    entrypoint: ["/bin/sh", "/scheduler.sh"]
+    mem_limit: 64m
+    cpus: "0.1"
+    networks:
+      - frappe_network
+
+  # ── Runner de migrations, à la demande ──────────────────────────────────────
+  # Profil `tools` : ne démarre jamais avec la stack. C'est le SEUL service à
+  # recevoir le compte propriétaire des tables, qui peut modifier le schéma et
+  # donc désactiver la RLS.
+  #
+  #   docker compose --profile tools run --rm migrate status
+  #   docker compose --profile tools run --rm migrate up
+  #   docker compose --profile tools run --rm migrate down 002
+  migrate:
+    image: node-os-launcher:latest
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Se connecte comme nodeos_owner (NON superutilisateur), pas comme le
+      # compte d'amorçage : c'est ce qui rend la RLS opposable au propriétaire.
+      DATABASE_URL_MIGRATE: postgresql://nodeos_owner:${OWNER_DB_PASSWORD}@node-os-postgres:5432/${POSTGRES_DB:-nodeos}
+      DATABASE_URL: ${DATABASE_URL}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD manquant — copier .env.example en .env}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD manquant — copier .env.example en .env}
+    entrypoint: ["node", "scripts/migrate.mjs"]
+    command: ["status"]
+    networks:
+      - frappe_network
+
+  # ── Vérifications d'isolation et d'intégrité, à la demande ──────────────────
+  #   docker compose --profile tools run --rm rls-check
+  #   docker compose --profile tools run --rm phase1-check
+  #
+  # À relancer après toute migration touchant une policy, une contrainte ou un
+  # index. Les deux scripts créent des tenants jetables et nettoient derrière eux.
+  rls-check:
+    image: node-os-launcher:latest
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_MIGRATE: postgresql://nodeos_owner:${OWNER_DB_PASSWORD}@node-os-postgres:5432/${POSTGRES_DB:-nodeos}
+      DATABASE_URL: ${DATABASE_URL}
+    entrypoint: ["node", "scripts/rls-check.mjs"]
+    networks:
+      - frappe_network
+
+  # Bouclier PII : masquage, non-régression des fuites M5/M6, parité avec
+  # l'implémentation Python du worker Sessions. Ne touche pas la base.
+  privacy-check:
+    image: node-os-launcher:latest
+    profiles: ["tools"]
+    entrypoint:
+      ["node", "--experimental-strip-types", "scripts/privacy-check.mjs"]
+    networks:
+      - frappe_network
+
+  phase1-check:
+    image: node-os-launcher:latest
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_MIGRATE: postgresql://nodeos_owner:${OWNER_DB_PASSWORD}@node-os-postgres:5432/${POSTGRES_DB:-nodeos}
+      DATABASE_URL: ${DATABASE_URL}
+    entrypoint: ["node", "scripts/phase1-check.mjs"]
+    networks:
+      - frappe_network
+
+  # Reverse proxy. Inutile si vous avez déjà votre propre instance Caddy :
+  # dans ce cas, reprenez simplement le contenu du Caddyfile fourni.
+  caddy:
+    image: caddy:2-alpine
+    container_name: node-os-caddy
+    restart: unless-stopped
+    profiles: ["with-proxy"]
+    ports:
+      - "${NODE_OS_HTTP_PORT:-80}:80"
+      - "${NODE_OS_HTTPS_PORT:-443}:443"
+    environment:
+      NODE_OS_DOMAIN: ${NODE_OS_DOMAIN:-localhost}
+      # Bench dev : le temps réel vit sur un port distinct du web.
+      FRAPPE_UPSTREAM: ${FRAPPE_UPSTREAM:-frappe:8000}
+      FRAPPE_SOCKETIO_UPSTREAM: ${FRAPPE_SOCKETIO_UPSTREAM:-frappe:9000}
+      # Plateforme d'agents CRM. En dev elle tourne sur l'hôte (hors Docker),
+      # d'où `host.docker.internal`. En production, son nom de service Docker.
+      AGENT_CRM_UPSTREAM: ${AGENT_CRM_UPSTREAM:-host.docker.internal:5001}
+    extra_hosts:
+      # Docker Desktop (macOS/Windows) fournit ce nom ; Linux non. Le déclarer
+      # rend le comportement identique partout, au lieu d'un Caddy qui démarre
+      # puis échoue à résoudre l'upstream au premier appel.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Fragment de routage partagé avec la production. Sans ce montage, Caddy
+      # refuse de démarrer : `import Caddyfile.commun` ne trouve rien.
+      - ./Caddyfile.commun:/etc/caddy/Caddyfile.commun:ro
+      # Les installateurs de l'application de bureau — voir Caddyfile.commun.
+      - ./telechargements:/srv/telechargements:ro
+      # ── Journal d'accès, en BIND MOUNT et non en volume nommé ───────────────
+      # fail2ban tourne sur l'HÔTE (il manipule iptables ; le mettre en conteneur
+      # exigerait NET_ADMIN et le réseau de l'hôte, soit lui confier la pile
+      # réseau entière). Il lui faut donc un chemin lisible depuis l'hôte, ce
+      # qu'un volume nommé ne donne pas commodément.
+      - ./logs/caddy:/var/log/caddy
+      # Ressources statiques de Frappe, servies directement par Caddy depuis le
+      # passage à gunicorn (qui ne sert pas les fichiers statiques). Lecture
+      # seule : Caddy ne doit jamais écrire dans le bench.
+      # ⚠️  Monté au MÊME chemin que dans le conteneur Frappe. `sites/assets/*`
+      #     sont des liens symboliques ABSOLUS vers /home/frappe/frappe-bench/apps/…
+      #     Monté ailleurs, ces liens pointent dans le vide et tout renvoie 404.
+      - frappe_bench_data:/home/frappe/frappe-bench:ro
+      # `apps/crm` est lui-même un lien symbolique vers /workspace : sans ce
+      # second montage, la chaîne sites/assets/crm → apps/crm → /workspace se
+      # rompt chez Caddy et TOUTES les ressources du CRM renvoient 404 — l'app
+      # reste bloquée sur « Chargement de NODE… », logo en image brisée.
+      - ${FRAPPE_WORKSPACE_DIR:?FRAPPE_WORKSPACE_DIR manquant}:/workspace:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - launcher
+    networks:
+      - frappe_network
+
+  # ── Collecteur SMTP de DÉVELOPPEMENT ────────────────────────────────────────
+  #
+  # Mailpit accepte tout, n'expédie rien, et montre les messages reçus sur son
+  # interface web. Il existe pour une raison précise : sans compte d'envoi, un
+  # « Envoyer le devis par e-mail » ne peut être vérifié qu'en lisant le code —
+  # or c'est précisément la pièce jointe PDF, générée par Frappe, qu'il faut
+  # voir arriver.
+  #
+  # ⚠️  Profil `dev-mail` : il ne démarre PAS avec `docker compose up`. Il n'a
+  #     rien à faire en production, où il capturerait silencieusement les
+  #     messages destinés aux clients.
+  #
+  #     Lancement : docker compose --profile dev-mail up -d mailpit
+  #     Boîte     : http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: node-os-mailpit
+    restart: unless-stopped
+    profiles: ["dev-mail"]
+    ports:
+      # 8025 = interface web. 1025 = SMTP, joignable par les conteneurs sous le
+      # nom `mailpit`. Publié aussi sur l'hôte pour un test au telnet.
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    environment:
+      MP_MAX_MESSAGES: "500"
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    networks:
+      - frappe_network
+
+volumes:
+  sessions_audio:
+  documents_entreprise:
+  caddy_data:
+  caddy_config:
+  postgres_data:
+  # Volume du bench Frappe, créé par la stack CRM. Déclaré `external` : ce
+  # compose s'y raccorde, il ne le possède pas et ne doit jamais le supprimer.
+  frappe_bench_data:
+    external: true
+    name: ${FRAPPE_BENCH_VOLUME:-crm_frappe-bench-data}
+
+networks:
+  frappe_network:
+    external: true
+    name: ${FRAPPE_NETWORK:-crm_default}

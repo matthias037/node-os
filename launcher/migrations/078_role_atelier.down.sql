@@ -1,0 +1,11 @@
+-- 078 (retour) — retire le rôle d'atelier du catalogue.
+--
+-- Le rôle n'est plus PROPOSÉ dans l'écran Équipe, et le serveur refuse de le
+-- poser (« Rôle inconnu au catalogue »).
+--
+-- ⚠️  Ce que ce retour ne fait PAS : les personnes qui portent déjà ce rôle le
+--     GARDENT, dans `user_app_roles` comme chez Frappe. `user_app_roles` est
+--     sous RLS forcée : le rôle de migration n'y voit aucune ligne, et un
+--     `UPDATE` ici ne toucherait rien, sans le dire. Leur Dirigeant leur
+--     choisit un autre rôle depuis l'écran Équipe.
+DELETE FROM app_role_catalog WHERE app_key = 'erp' AND frappe_role = 'Manufacturing User';

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+    <rect width="100" height="100" fill="#fff"/>
+    <line x1="11" y1="89" x2="89" y2="11" stroke="#000" stroke-width="21" stroke-linecap="round"/>
+  </mask>
+  <circle cx="50" cy="50" r="37" fill="none" stroke="#525252" stroke-width="13" mask="url(#cut)"/>
+  <line x1="11" y1="89" x2="89" y2="11" stroke="#e56e6e" stroke-width="13" stroke-linecap="round"/>
+</svg>

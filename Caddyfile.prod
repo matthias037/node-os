@@ -1,0 +1,81 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# NØDE OS — configuration de PRODUCTION.
+#
+# Le routage vit dans `Caddyfile.commun`, partagé avec le développement. Ce
+# fichier ne traite que ce qui les distingue : le TLS.
+#
+# ── Le problème que ce fichier résout ────────────────────────────────────────
+#
+# Chaque client a son propre sous-domaine (`son-entreprise.node-os.fr`), et
+# chacun a besoin d'un certificat. Trois voies existaient :
+#
+#   • déclarer chaque sous-domaine — ingérable, il en naît à chaque inscription ;
+#   • un certificat JOKER `*.node-os.fr` — impossible avec le défi HTTP que
+#     Caddy utilise par défaut. Il exige le défi DNS, donc une image Caddy
+#     RECOMPILÉE avec le greffon du fournisseur DNS et un jeton d'API ;
+#   • le TLS à la demande, retenu ici : Caddy obtient le certificat au premier
+#     appel sur un hôte, sans rien déclarer et sans greffon.
+#
+# ── Ce que le TLS à la demande impose en retour ──────────────────────────────
+#
+# Un point de contrôle. Sans lui, quiconque fait pointer son domaine vers l'IP
+# du serveur nous fait demander un certificat en son nom — et surtout épuise le
+# quota Let's Encrypt (50 certificats par semaine et par domaine enregistré).
+# Le quota épuisé, PLUS AUCUN espace client n'obtient le sien, et l'attente ne
+# s'abrège pas.
+#
+# `/api/internal/tls-ask` répond 200 pour le domaine racine et pour tout espace
+# réellement provisionné, 404 sinon. Caddy l'appelle par le réseau Docker ;
+# publiquement, `/api/internal/*` reste en 404.
+#
+# ⚠️  À surveiller quand le nombre de clients croîtra : au-delà d'une
+#     cinquantaine de créations par semaine, il faudra passer au certificat
+#     joker, donc au défi DNS et à une image Caddy recompilée.
+#
+# ── Prérequis DNS ────────────────────────────────────────────────────────────
+#
+#   A   node-os.fr     → <IP du serveur>
+#   A   *.node-os.fr   → <IP du serveur>
+#
+# Les DEUX sont nécessaires : le premier sert la plateforme, le second les
+# espaces clients. Sans le joker, un sous-domaine ne résout pas et Caddy n'est
+# même pas sollicité.
+# ─────────────────────────────────────────────────────────────────────────────
+
+{
+	on_demand_tls {
+		ask {$TLS_ASK_URL:http://node-os-launcher:3000/api/internal/tls-ask}
+	}
+}
+
+import Caddyfile.commun
+
+# ── Redirection HTTP → HTTPS ─────────────────────────────────────────────────
+#
+# Explicite, parce que l'adresse `https://` ci-dessous est un joker : Caddy ne
+# sait pas quels hôtes rediriger et n'installe donc pas la redirection
+# automatique qu'il pose sur un site nommé.
+#
+# ⚠️  NE PAS y ajouter de `handle /.well-known/acme-challenge/*`. Une première
+#     version en posait un, pour « protéger » le défi de la redirection. Elle le
+#     TUAIT : ce chemin est servi par le gestionnaire interne de Caddy, et un
+#     `handle` déclaré ici passe devant lui. Let's Encrypt recevait alors 404 sur
+#     chaque validation, et aucun certificat n'était jamais délivré.
+#
+#     La redirection ci-dessous ne gêne pas le défi : Caddy insère sa propre
+#     route ACME avant les nôtres dès que l'HTTPS automatique est actif.
+http:// {
+	redir https://{host}{uri} permanent
+}
+
+# ── Le site, pour tout hôte autorisé ─────────────────────────────────────────
+#
+# `https://` sans nom d'hôte est un joker : il accepte le domaine racine comme
+# n'importe quel sous-domaine client. Ce qui filtre réellement, c'est le point
+# de contrôle déclaré plus haut.
+https:// {
+	tls {
+		on_demand
+	}
+	import nodeos
+}
